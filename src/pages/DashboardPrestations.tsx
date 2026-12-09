@@ -300,6 +300,7 @@ import {
     BiCalendar,
     BiLaptop,
     BiChat,
+    BiWallet,
     BiChevronRight,
     BiUser,
     BiMenu,
@@ -363,6 +364,15 @@ const DashboardPrestations: React.FC = () => {
                 'Questions posées au chatbot, réponses à rédiger et statistiques',
             icone: <BiChat size={32} />,
             route: '/backoffice/chatbot',
+            disponible: true,
+        },
+        {
+            id: 'pret',
+            titre: 'Prêts & Dons',
+            description:
+                'Paramétrage des types et prestations de prêt/don, demandes, utilisateurs et adhérents',
+            icone: <BiWallet size={32} />,
+            route: '/backoffice/pret',
             disponible: true,
         },
     ];
@@ -513,8 +523,8 @@ const DashboardPrestations: React.FC = () => {
                     <div
                         key={p.id}
                         className={`prestation-card ${!p.disponible
-                                ? 'prestation-card-disabled'
-                                : ''
+                            ? 'prestation-card-disabled'
+                            : ''
                             }`}
                         onClick={() =>
                             p.disponible && navigate(p.route)

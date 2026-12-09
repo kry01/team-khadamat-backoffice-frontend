@@ -1,0 +1,140 @@
+import apiClient from '../api';
+import type {
+    CreatePretRolePayload,
+    CreatePretUserPayload,
+    CreatePretVersionPayload,
+    DuplicatePretTypePayload,
+    PretAdherentItem,
+    PretMyAccess,
+    PretPermissionItem,
+    PretPrestationItem,
+    PretReferentielCatalog,
+    PretReferentielItem,
+    PretRoleItem,
+    PretTypePrestation,
+    PretUserItem,
+    PretVersionDetail,
+    SavePretPrestationPayload,
+    SavePretReferentielPayload,
+    SavePretTypePayload,
+    SavePretVersionFullPayload,
+    UpdatePretReferentielPayload,
+    UpdatePretRolePayload,
+    UpdatePretUserPayload,
+} from '../../model/pret/pretTypes';
+
+export function extractPretError(err: unknown, fallback = 'Une erreur est survenue.'): string {
+    const anyErr = err as { response?: { data?: { message?: string; error?: string } | string } };
+    const data = anyErr?.response?.data;
+    if (typeof data === 'string' && data.trim()) return data;
+    if (data && typeof data === 'object') {
+        if (data.message) return data.message;
+        if (data.error) return data.error;
+    }
+    return fallback;
+}
+
+export const pretRoleApi = {
+    myAccess: () => apiClient.get<PretMyAccess>('/pret/backoffice/me/access').then((r) => r.data),
+    list: () => apiClient.get<PretRoleItem[]>('/pret/backoffice/roles').then((r) => r.data),
+    listAssignable: () => apiClient.get<PretRoleItem[]>('/pret/backoffice/roles/assignable').then((r) => r.data),
+    listPermissions: () =>
+        apiClient.get<PretPermissionItem[]>('/pret/backoffice/roles/permissions').then((r) => r.data),
+    create: (payload: CreatePretRolePayload) =>
+        apiClient.post<PretRoleItem>('/pret/backoffice/roles', payload).then((r) => r.data),
+    update: (id: number, payload: UpdatePretRolePayload) =>
+        apiClient.put<PretRoleItem>(`/pret/backoffice/roles/${id}`, payload).then((r) => r.data),
+    savePermissions: (id: number, permissions: string[]) =>
+        apiClient
+            .put<PretRoleItem>(`/pret/backoffice/roles/${id}/permissions`, { permissions })
+            .then((r) => r.data),
+    delete: (id: number) => apiClient.delete(`/pret/backoffice/roles/${id}`),
+};
+
+export const pretTypeApi = {
+    list: () => apiClient.get<PretTypePrestation[]>('/pret/backoffice/types').then((r) => r.data),
+    getById: (id: number) => apiClient.get<PretTypePrestation>(`/pret/backoffice/types/${id}`).then((r) => r.data),
+    create: (payload: SavePretTypePayload) =>
+        apiClient.post<PretTypePrestation>('/pret/backoffice/types', payload).then((r) => r.data),
+    /** Cas 1 : Sauvegarde directe quand le type n'est lié à aucune prestation. */
+    update: (id: number, payload: SavePretTypePayload) =>
+        apiClient.put<PretTypePrestation>(`/pret/backoffice/types/${id}`, payload).then((r) => r.data),
+    /** Cas 2A : Enregistrer et appliquer les modifications sur toutes les prestations déjà liées. */
+    updateAndApplyToLinked: (id: number, payload: SavePretTypePayload) =>
+        apiClient.put<PretTypePrestation>(`/pret/backoffice/types/${id}/apply-to-linked`, payload).then((r) => r.data),
+    /** Cas 2B : Dupliquer le type avec les nouvelles modifications sans modifier l'ancien type ni ses prestations. */
+    duplicateAndSave: (id: number, payload: DuplicatePretTypePayload) =>
+        apiClient.post<PretTypePrestation>(`/pret/backoffice/types/${id}/duplicate-save`, payload).then((r) => r.data),
+    archive: (id: number) =>
+        apiClient.post<PretTypePrestation>(`/pret/backoffice/types/${id}/archive`).then((r) => r.data),
+    restore: (id: number) =>
+        apiClient.post<PretTypePrestation>(`/pret/backoffice/types/${id}/restore`).then((r) => r.data),
+    delete: (id: number) => apiClient.delete(`/pret/backoffice/types/${id}`),
+};
+
+export const pretPrestationApi = {
+    list: () => apiClient.get<PretPrestationItem[]>('/pret/backoffice/prestations').then((r) => r.data),
+    getById: (id: number) =>
+        apiClient.get<PretPrestationItem>(`/pret/backoffice/prestations/${id}`).then((r) => r.data),
+    create: (payload: SavePretPrestationPayload) =>
+        apiClient.post<PretPrestationItem>('/pret/backoffice/prestations', payload).then((r) => r.data),
+    update: (id: number, payload: SavePretPrestationPayload) =>
+        apiClient.put<PretPrestationItem>(`/pret/backoffice/prestations/${id}`, payload).then((r) => r.data),
+    toggleActive: (id: number) =>
+        apiClient.put<PretPrestationItem>(`/pret/backoffice/prestations/${id}/toggle-active`).then((r) => r.data),
+    delete: (id: number) => apiClient.delete(`/pret/backoffice/prestations/${id}`),
+    createVersion: (prestationId: number, payload: CreatePretVersionPayload) =>
+        apiClient
+            .post<PretVersionDetail>(`/pret/backoffice/prestations/${prestationId}/versions`, payload)
+            .then((r) => r.data),
+    getVersionDetail: (versionId: number) =>
+        apiClient.get<PretVersionDetail>(`/pret/backoffice/prestations/versions/${versionId}`).then((r) => r.data),
+    saveVersionFull: (versionId: number, payload: SavePretVersionFullPayload) =>
+        apiClient
+            .put<PretVersionDetail>(`/pret/backoffice/prestations/versions/${versionId}`, payload)
+            .then((r) => r.data),
+    changeVersionStatus: (versionId: number, status: 'BROUILLON' | 'PUBLIEE' | 'CLOTUREE') =>
+        apiClient
+            .post<PretVersionDetail>(`/pret/backoffice/prestations/versions/${versionId}/status`, { status })
+            .then((r) => r.data),
+};
+
+export const pretUserApi = {
+    list: (q = '', status = 'all') =>
+        apiClient
+            .get<PretUserItem[]>('/pret/backoffice/users', { params: { q, status } })
+            .then((r) => r.data),
+    getById: (id: number) => apiClient.get<PretUserItem>(`/pret/backoffice/users/${id}`).then((r) => r.data),
+    create: (payload: CreatePretUserPayload) =>
+        apiClient.post<PretUserItem>('/pret/backoffice/users', payload).then((r) => r.data),
+    update: (id: number, payload: UpdatePretUserPayload) =>
+        apiClient.put<PretUserItem>(`/pret/backoffice/users/${id}`, payload).then((r) => r.data),
+    activate: (id: number) =>
+        apiClient.post<PretUserItem>(`/pret/backoffice/users/${id}/activate`).then((r) => r.data),
+    deactivate: (id: number) =>
+        apiClient.post<PretUserItem>(`/pret/backoffice/users/${id}/deactivate`).then((r) => r.data),
+    resetPassword: (id: number, nouveauPassword: string) =>
+        apiClient
+            .post<PretUserItem>(`/pret/backoffice/users/${id}/reset-password`, { nouveauPassword })
+            .then((r) => r.data),
+};
+
+export const pretAdherentApi = {
+    list: () => apiClient.get<PretAdherentItem[]>('/adherents').then((r) => r.data),
+    getById: (id: number) => apiClient.get<PretAdherentItem>(`/adherents/${id}`).then((r) => r.data),
+    create: (payload: PretAdherentItem) =>
+        apiClient.post<PretAdherentItem>('/adherents', payload).then((r) => r.data),
+    update: (id: number, payload: PretAdherentItem) =>
+        apiClient.put<PretAdherentItem>(`/adherents/${id}`, payload).then((r) => r.data),
+    delete: (id: number) => apiClient.delete(`/adherents/${id}`),
+};
+
+export const pretReferentielApi = {
+    getCatalog: () =>
+        apiClient.get<PretReferentielCatalog>('/pret/backoffice/referentiels').then((r) => r.data),
+    create: (payload: SavePretReferentielPayload) =>
+        apiClient.post<PretReferentielItem>('/pret/backoffice/referentiels', payload).then((r) => r.data),
+    update: (id: number, payload: UpdatePretReferentielPayload) =>
+        apiClient.put<PretReferentielItem>(`/pret/backoffice/referentiels/${id}`, payload).then((r) => r.data),
+    delete: (id: number) => apiClient.delete(`/pret/backoffice/referentiels/${id}`),
+};

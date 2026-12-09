@@ -1,0 +1,191 @@
+import React from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useAuth } from '../../hooks/AuthContext';
+import { PretAccessProvider, usePretAccess } from '../../hooks/pret/PretAccessContext';
+import { PretIcon, type PretIconName } from '../../components/pret/PretIcon';
+import { PretToastProvider } from '../../components/pret/PretToast';
+import logoFos from '../../assets/logo_fos.png';
+import '../../style/pret/pret.css';
+
+interface NavItem {
+    to: string;
+    end?: boolean;
+    label: string;
+    icon: PretIconName;
+    permission: string;
+}
+
+interface NavGroup {
+    label: string;
+    items: NavItem[];
+}
+
+const NAV_GROUPS: NavGroup[] = [
+    {
+        label: 'Espace de travail',
+        items: [
+            { to: '/backoffice/pret', end: true, label: 'Vue d’ensemble', icon: 'grid', permission: 'dashboard:read' },
+        ],
+    },
+    {
+        label: 'Traitement métier',
+        items: [
+            { to: '/backoffice/pret/demandes', label: 'Demandes de prêt', icon: 'file', permission: 'requests:read' },
+        ],
+    },
+    {
+        label: 'Paramétrage',
+        items: [
+            { to: '/backoffice/pret/types', label: 'Types de prestation', icon: 'tag', permission: 'configuration:read' },
+            {
+                to: '/backoffice/pret/prestations',
+                label: 'Prestations & versions',
+                icon: 'layers',
+                permission: 'configuration:read',
+            },
+            {
+                to: '/backoffice/pret/parametres',
+                label: 'Paramètres',
+                icon: 'settings',
+                permission: 'configuration:read',
+            },
+        ],
+    },
+    // {
+    //     label: 'Administration',
+    //     items: [
+    //         { to: '/backoffice/pret/utilisateurs', label: 'Utilisateurs', icon: 'users', permission: 'users:read' },
+    //         { to: '/backoffice/pret/adherents', label: 'Adhérents', icon: 'members', permission: 'members:read' },
+    //         { to: '/backoffice/pret/roles', label: 'Rôles & habilitations', icon: 'shield', permission: 'roles:read' },
+    //     ],
+    // },
+];
+
+const PAGE_LABELS: Record<string, string> = {
+    pret: 'Vue d’ensemble',
+    demandes: 'Demandes de prêt',
+    types: 'Types de prestation',
+    prestations: 'Prestations & versions',
+    parametres: 'Paramètres',
+    // utilisateurs: 'Utilisateurs',
+    // adherents: 'Adhérents',
+    // roles: 'Rôles & habilitations',
+};
+
+const PretShell: React.FC = () => {
+    const { user, logout } = useAuth();
+    const { access, loading, hasPermission } = usePretAccess();
+    const location = useLocation();
+    const segments = location.pathname.split('/').filter(Boolean);
+    const lastSegment = segments[segments.length - 1] || 'pret';
+    const currentLabel =
+        PAGE_LABELS[lastSegment] ||
+        (segments.includes('types')
+            ? 'Configuration du type de prestation'
+            : segments.includes('prestations')
+            ? 'Paramétrage de la prestation'
+            : 'Module Prêt');
+
+    const visibleGroups = NAV_GROUPS.map((group) => ({
+        ...group,
+        items: group.items.filter((item) => hasPermission(item.permission)),
+    })).filter((group) => group.items.length > 0);
+
+    const roleSubtitle =
+        access?.roleNames && access.roleNames.length > 0
+            ? access.roleNames.join(', ')
+            : user?.profil || 'Back-Office';
+
+    return (
+        <div className="pret-bo">
+            <header className="pret-bo-header">
+                <div className="pret-bo-brand">
+                    <img src={logoFos} alt="FOS-MEF" className="pret-bo-brand-logo" />
+                    <div>
+                        <h1>Module Prêts & Dons — Back-Office</h1>
+                        <small>Plateforme KHADAMAT · Espace de gestion</small>
+                    </div>
+                </div>
+                <div className="pret-bo-header-actions">
+                    <Link to="/backoffice" className="pret-btn secondary small">
+                        <PretIcon name="back" size={14} /> Tableau de bord Khadamat
+                    </Link>
+                    <button type="button" className="pret-btn ghost small" onClick={logout}>
+                        Déconnexion
+                    </button>
+                </div>
+            </header>
+
+            <div className="pret-bo-body">
+                <aside className="pret-bo-sidebar">
+                    <div className="pret-bo-identity">
+                        <span className="pret-bo-avatar">
+                            <PretIcon name="users" size={18} />
+                        </span>
+                        <div>
+                            <strong>
+                                {user?.prenom} {user?.nom}
+                            </strong>
+                            <small>{roleSubtitle}</small>
+                        </div>
+                    </div>
+
+                    <nav aria-label="Menu Module Prêt">
+                        {loading ? (
+                            <div style={{ padding: '10px 12px', fontSize: 12.5, color: '#5C707C' }}>
+                                Chargement du menu…
+                            </div>
+                        ) : (
+                            visibleGroups.map((group) => (
+                                <div key={group.label}>
+                                    <div className="pret-side-group">{group.label}</div>
+                                    {group.items.map((item) => (
+                                        <NavLink
+                                            key={item.to}
+                                            to={item.to}
+                                            end={item.end}
+                                            className={({ isActive }) =>
+                                                `pret-side-link${isActive ? ' active' : ''}`
+                                            }
+                                        >
+                                            <PretIcon name={item.icon} size={16} />
+                                            <span>{item.label}</span>
+                                        </NavLink>
+                                    ))}
+                                </div>
+                            ))
+                        )}
+                    </nav>
+
+                    <div className="pret-sidebar-bottom">
+                        <Link to="/backoffice" className="pret-side-link">
+                            <PretIcon name="back" size={16} />
+                            <span>Toutes les prestations</span>
+                        </Link>
+                    </div>
+                </aside>
+
+                <main className="pret-bo-main">
+                    <div className="pret-crumbs">
+                        <Link to="/backoffice">Khadamat</Link>
+                        <PretIcon name="chevron" size={14} />
+                        <Link to="/backoffice/pret">Module Prêt</Link>
+                        <PretIcon name="chevron" size={14} />
+                        <span>{currentLabel}</span>
+                    </div>
+                    <Outlet />
+                </main>
+            </div>
+        </div>
+    );
+};
+
+const PretLayout: React.FC = () => (
+    <PretToastProvider>
+        <PretAccessProvider>
+            <PretShell />
+        </PretAccessProvider>
+    </PretToastProvider>
+);
+
+export default PretLayout;

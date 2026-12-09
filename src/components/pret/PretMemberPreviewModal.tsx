@@ -1,0 +1,479 @@
+import React, { useMemo, useState } from 'react';
+import type { PretParametricConfig } from '../../model/pret/pretTypes';
+import { PretIcon } from './PretIcon';
+import { PretModal } from './PretModal';
+import { formatDh, formatPercent } from './pretInputUtils';
+
+interface PretMemberPreviewModalProps {
+    open: boolean;
+    onClose: () => void;
+    titleFr: string;
+    titleAr?: string | null;
+    badge?: string | null;
+    config: PretParametricConfig;
+}
+
+export const PretMemberPreviewModal: React.FC<PretMemberPreviewModalProps> = ({
+    open,
+    onClose,
+    titleFr,
+    titleAr,
+    badge,
+    config,
+}) => {
+    const [lang, setLang] = useState<'fr' | 'ar'>('fr');
+    const [simPopulation, setSimPopulation] = useState<'ACTIVE' | 'RETIRED'>('ACTIVE');
+    const [selectedRangeIdx, setSelectedRangeIdx] = useState(0);
+    const [simAmount, setSimAmount] = useState<number | null>(null);
+    const [simInstalments, setSimInstalments] = useState<number | null>(null);
+    const [activeStepIdx, setActiveStepIdx] = useState(0);
+
+    const ranges = config.amountRanges || [];
+    const safeRangeIdx = Math.min(selectedRangeIdx, Math.max(0, ranges.length - 1));
+    const activeRange = ranges[safeRangeIdx] || null;
+
+    const minAmount = activeRange ? Math.max(0, Number(activeRange.minAmount || 0)) : 0;
+    const maxAmount = activeRange ? Math.max(minAmount, Number(activeRange.maxAmount || minAmount)) : 0;
+    const stepAmount = activeRange ? Math.max(1, Number(activeRange.stepAmount || 1000)) : 1000;
+
+    const effectiveAmount = useMemo(() => {
+        if (simAmount === null) return Math.min(maxAmount, minAmount + stepAmount * 2);
+        return Math.min(maxAmount, Math.max(minAmount, simAmount));
+    }, [simAmount, minAmount, maxAmount, stepAmount]);
+
+    const matchingRepayment = useMemo(() => {
+        const list = config.repaymentOptions || [];
+        return (
+            list.find((o) => o.beneficiaryType === simPopulation) ||
+            list.find((o) => o.beneficiaryType === 'ALL') ||
+            list[0] ||
+            null
+        );
+    }, [config.repaymentOptions, simPopulation]);
+
+    const minInst = matchingRepayment ? Math.max(1, matchingRepayment.minInstalments) : 1;
+    const maxInst = matchingRepayment ? Math.max(minInst, matchingRepayment.maxInstalments) : 12;
+    const effectiveInst =
+        simInstalments === null
+            ? Math.min(maxInst, Math.max(minInst, Math.round((minInst + maxInst) / 2)))
+            : Math.min(maxInst, Math.max(minInst, simInstalments));
+
+    // Calculate estimated charges + instalment
+    const simulation = useMemo(() => {
+        const annualRate = Math.max(0, Number(config.annualRate || 0)) / 100;
+        const periodsPerYear = matchingRepayment?.frequency === 'MONTHLY' ? 12 : 6;
+        const periodRate = annualRate / periodsPerYear;
+
+        let instalmentAmount = 0;
+        if (effectiveInst > 0) {
+            if (periodRate === 0) {
+                instalmentAmount = effectiveAmount / effectiveInst;
+            } else {
+                const factor = Math.pow(1 + periodRate, effectiveInst);
+                instalmentAmount = (effectiveAmount * (periodRate * factor)) / (factor - 1);
+            }
+        }
+
+        const totalCharges = (config.charges || []).reduce((acc, c) => {
+            const pct = Math.max(0, Number(c.ratePercent || 0));
+            const fixed = Math.max(0, Number(c.fixedAmount || 0));
+            return acc + (effectiveAmount * pct) / 100 + fixed;
+        }, 0);
+
+        const netDisbursed = Math.max(0, effectiveAmount - totalCharges);
+        return {
+            instalmentAmount,
+            totalCharges,
+            netDisbursed,
+            periodLabelFr: matchingRepayment?.frequency === 'MONTHLY' ? 'Mensualité estimée' : 'Échéance bimestrielle estimée',
+            periodLabelAr: matchingRepayment?.frequency === 'MONTHLY' ? 'القسط الشهري التقديري' : 'القسط نصف الشهري التقديري',
+        };
+    }, [config.annualRate, config.charges, effectiveAmount, effectiveInst, matchingRepayment]);
+
+    const isAr = lang === 'ar';
+    const activeSteps = (config.frontSteps || []).filter((s) => s.active);
+    const safeStepIdx = Math.min(activeStepIdx, Math.max(0, activeSteps.length - 1));
+    const currentStep = activeSteps[safeStepIdx] || null;
+    const infoParams = (config.customParameters || []).filter((p) => p.active && p.category === 'INFO');
+    const saisieParams = (config.customParameters || []).filter((p) => p.active && p.category === 'SAISIE');
+    const activeRules = (config.eligibilityRules || []).filter((r) => r.active);
+    const docs = config.requiredDocuments || [];
+
+    return (
+        <PretModal
+            open={open}
+            title="Aperçu Adhérent (Simulation en direct)"
+            subtitle="Visualisez le rendu côté portail adhérent avant publication — aucune donnée n’est enregistrée."
+            size="lg"
+            onClose={onClose}
+            footer={
+                <button type="button" className="pret-btn navy" onClick={onClose}>
+                    Fermer l’aperçu
+                </button>
+            }
+        >
+            <div className="pret-stack" dir={isAr ? 'rtl' : 'ltr'}>
+                {/* Language Switcher */}
+                <div className="pret-spread" dir="ltr">
+                    <span className="pret-badge">Simulation Front-Office</span>
+                    <div className="pret-filter-tabs" role="tablist" aria-label="Langue d’aperçu">
+                        <button
+                            type="button"
+                            className={`pret-filter-tab${lang === 'fr' ? ' active' : ''}`}
+                            onClick={() => setLang('fr')}
+                        >
+                            Français (FR)
+                        </button>
+                        <button
+                            type="button"
+                            className={`pret-filter-tab${lang === 'ar' ? ' active' : ''}`}
+                            onClick={() => setLang('ar')}
+                        >
+                            العربية (AR)
+                        </button>
+                    </div>
+                </div>
+
+                {/* Offer Card Header */}
+                <div className="pret-preview-hero">
+                    <div className="pret-spread" style={{ alignItems: 'flex-start' }}>
+                        <div>
+                            <div className="pret-actions" style={{ marginBottom: 6 }}>
+                                {badge && <span className="pret-badge pink">{badge}</span>}
+                                <span className="pret-badge">
+                                    {isAr ? 'نسبة الفائدة:' : 'Taux annuel :'} {formatPercent(config.annualRate || '0')}
+                                </span>
+                                {config.budget && (
+                                    <span className="pret-badge">
+                                        {isAr ? 'الميزانية:' : 'Enveloppe :'} {formatDh(config.budget)}
+                                    </span>
+                                )}
+                            </div>
+                            <h3 style={{ margin: '4px 0', color: 'var(--fos-navy)', fontSize: 19 }}>
+                                {isAr ? titleAr || titleFr : titleFr}
+                            </h3>
+                            <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted)' }}>
+                                {isAr
+                                    ? config.descriptionAr || config.description || '—'
+                                    : config.description || 'Aucune description renseignée.'}
+                            </p>
+                        </div>
+                    </div>
+
+                    {/* Advantages */}
+                    {config.advantages.length > 0 && (
+                        <div className="pret-preview-adv-grid">
+                            {config.advantages.map((adv, i) => (
+                                <div key={i} className="pret-preview-adv-card">
+                                    <PretIcon name="check" size={14} />
+                                    <div>
+                                        <strong>{isAr ? adv.titleAr || adv.titleFr : adv.titleFr}</strong>
+                                        <small>{isAr ? adv.descAr || adv.descFr : adv.descFr}</small>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
+                    {/* INFO Custom Parameters */}
+                    {infoParams.length > 0 && (
+                        <div className="pret-actions" style={{ marginTop: 12, gap: 8 }}>
+                            {infoParams.map((p, i) => (
+                                <span key={i} className="pret-badge">
+                                    {isAr ? p.labelAr || p.label : p.label} :{' '}
+                                    <strong>
+                                        {p.defaultValue || '—'}
+                                        {p.unit ? ` ${p.unit}` : ''}
+                                    </strong>
+                                </span>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
+                {/* Interactive Simulator */}
+                <div className="pret-soft-block">
+                    <div className="pret-spread" style={{ marginBottom: 12 }}>
+                        <h4 className="pret-section-title">
+                            {isAr ? 'محاكاة القرض والأقساط' : 'Simulateur Montant & Échéances'}
+                        </h4>
+                        <div className="pret-actions">
+                            <button
+                                type="button"
+                                className={`pret-btn small ${simPopulation === 'ACTIVE' ? 'navy' : 'secondary'}`}
+                                onClick={() => {
+                                    setSimPopulation('ACTIVE');
+                                    setSimInstalments(null);
+                                }}
+                            >
+                                {isAr ? 'منخرط نشط' : 'Actif'}
+                            </button>
+                            <button
+                                type="button"
+                                className={`pret-btn small ${simPopulation === 'RETIRED' ? 'navy' : 'secondary'}`}
+                                onClick={() => {
+                                    setSimPopulation('RETIRED');
+                                    setSimInstalments(null);
+                                }}
+                            >
+                                {isAr ? 'متقاعد' : 'Retraité'}
+                            </button>
+                        </div>
+                    </div>
+
+                    {ranges.length === 0 ? (
+                        <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
+                            Ajoutez au moins une plage de montant dans l’onglet 3 pour activer la simulation.
+                        </p>
+                    ) : (
+                        <div className="pret-stack" style={{ gap: 14 }}>
+                            {ranges.length > 1 && (
+                                <div className="pret-field">
+                                    <label>{isAr ? 'اختر الصيغة' : 'Formule / Plage de montant'}</label>
+                                    <select
+                                        value={safeRangeIdx}
+                                        onChange={(e) => {
+                                            setSelectedRangeIdx(Number(e.target.value));
+                                            setSimAmount(null);
+                                        }}
+                                    >
+                                        {ranges.map((r, i) => (
+                                            <option key={i} value={i}>
+                                                {(isAr ? r.labelAr || r.label : r.label) || `Formule #${i + 1}`} (
+                                                {formatDh(r.minAmount)} – {formatDh(r.maxAmount)})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
+
+                            <div className="pret-formgrid">
+                                <div className="pret-field">
+                                    <div className="pret-spread">
+                                        <label>{isAr ? 'المبلغ المطلوب' : 'Montant souhaité'}</label>
+                                        <strong style={{ color: 'var(--fos-pink)', fontSize: 14 }}>
+                                            {formatDh(effectiveAmount)}
+                                        </strong>
+                                    </div>
+                                    <input
+                                        type="range"
+                                        min={minAmount}
+                                        max={maxAmount}
+                                        step={stepAmount}
+                                        value={effectiveAmount}
+                                        onChange={(e) => setSimAmount(Number(e.target.value))}
+                                    />
+                                    <div className="pret-spread" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                                        <span>{formatDh(minAmount)}</span>
+                                        <span>
+                                            {isAr ? 'العتبة:' : 'Palier :'} {formatDh(stepAmount)}
+                                        </span>
+                                        <span>{formatDh(maxAmount)}</span>
+                                    </div>
+                                </div>
+
+                                <div className="pret-field">
+                                    <div className="pret-spread">
+                                        <label>{isAr ? 'عدد الأقساط' : 'Nombre d’échéances'}</label>
+                                        <strong style={{ color: 'var(--fos-navy)', fontSize: 14 }}>
+                                            {effectiveInst} {isAr ? 'قسط' : 'échéances'}
+                                        </strong>
+                                    </div>
+                                    <input
+                                        type="range"
+                                        min={minInst}
+                                        max={maxInst}
+                                        step={1}
+                                        value={effectiveInst}
+                                        onChange={(e) => setSimInstalments(Number(e.target.value))}
+                                    />
+                                    <div className="pret-spread" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                                        <span>{minInst}</span>
+                                        <span>
+                                            {matchingRepayment?.mode || 'PRIME'} ·{' '}
+                                            {matchingRepayment?.frequency === 'MONTHLY'
+                                                ? isAr
+                                                    ? 'شهري'
+                                                    : 'Mensuel'
+                                                : isAr
+                                                ? 'كل شهرين'
+                                                : 'Bimestriel'}
+                                        </span>
+                                        <span>{maxInst}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="pret-preview-kpis">
+                                <div>
+                                    <small>{isAr ? simulation.periodLabelAr : simulation.periodLabelFr}</small>
+                                    <strong>{formatDh(Math.round(simulation.instalmentAmount))}</strong>
+                                </div>
+                                <div>
+                                    <small>{isAr ? 'المصاريف والتأمين' : 'Frais & assurance estimés'}</small>
+                                    <strong>{formatDh(Math.round(simulation.totalCharges))}</strong>
+                                </div>
+                                <div>
+                                    <small>{isAr ? 'المبلغ الصافي للتحويل' : 'Montant net estimé'}</small>
+                                    <strong style={{ color: 'var(--success)' }}>
+                                        {formatDh(Math.round(simulation.netDisbursed))}
+                                    </strong>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                {/* Front Steps Stepper Preview */}
+                {activeSteps.length > 0 && (
+                    <div className="pret-soft-block">
+                        <h4 className="pret-section-title" style={{ marginBottom: 10 }}>
+                            {isAr
+                                ? `مراحل تقديم الطلب (${activeSteps.length})`
+                                : `Parcours Adhérent configuré (${activeSteps.length} étapes)`}
+                        </h4>
+                        <div className="pret-preview-stepper">
+                            {activeSteps.map((st, idx) => (
+                                <button
+                                    key={idx}
+                                    type="button"
+                                    className={`pret-preview-step${safeStepIdx === idx ? ' active' : ''}`}
+                                    onClick={() => setActiveStepIdx(idx)}
+                                >
+                                    <span className="pret-preview-step-num">{idx + 1}</span>
+                                    <span>{isAr ? st.labelAr || st.label : st.label}</span>
+                                </button>
+                            ))}
+                        </div>
+                        {currentStep && (
+                            <div
+                                style={{
+                                    marginTop: 12,
+                                    padding: '12px 14px',
+                                    borderRadius: 10,
+                                    background: '#fff',
+                                    border: '1px solid var(--line)',
+                                }}
+                            >
+                                <strong>{isAr ? currentStep.labelAr || currentStep.label : currentStep.label}</strong>
+                                {(currentStep.description || currentStep.descriptionAr) && (
+                                    <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted)' }}>
+                                        {isAr
+                                            ? currentStep.descriptionAr || currentStep.description
+                                            : currentStep.description}
+                                    </p>
+                                )}
+                                {currentStep.stepType?.startsWith('CONSENT_') &&
+                                    (currentStep.consentText || currentStep.consentTextAr) && (
+                                        <label className="pret-check" style={{ marginTop: 10 }}>
+                                            <input type="checkbox" readOnly checked />
+                                            <span>
+                                                {isAr
+                                                    ? currentStep.consentTextAr || currentStep.consentText
+                                                    : currentStep.consentText}
+                                            </span>
+                                        </label>
+                                    )}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* Dynamic SAISIE Custom Fields Preview */}
+                {saisieParams.length > 0 && (
+                    <div className="pret-soft-block">
+                        <h4 className="pret-section-title" style={{ marginBottom: 12 }}>
+                            {isAr
+                                ? `الحقول المطلوبة من المنخرط (${saisieParams.length})`
+                                : `Champs personnalisés demandés à l’adhérent (${saisieParams.length})`}
+                        </h4>
+                        <div className="pret-formgrid">
+                            {saisieParams.map((p, i) => (
+                                <div key={i} className="pret-field">
+                                    <label>
+                                        {isAr ? p.labelAr || p.label : p.label}
+                                        {p.unit ? ` (${p.unit})` : ''}
+                                        {p.required ? ' *' : ''}
+                                    </label>
+                                    {p.valueType === 'SELECT' ? (
+                                        <select defaultValue={p.defaultValue || ''}>
+                                            <option value="">{isAr ? '— اختر —' : '— Sélectionner —'}</option>
+                                            {(p.options || []).map((opt, idx) => (
+                                                <option key={idx} value={opt}>
+                                                    {opt}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    ) : p.valueType === 'TEXTAREA' ? (
+                                        <textarea defaultValue={p.defaultValue || ''} />
+                                    ) : p.valueType === 'BOOLEAN' ? (
+                                        <label className="pret-check">
+                                            <input type="checkbox" defaultChecked={p.defaultValue === 'true'} />
+                                            <span>{isAr ? 'نعم' : 'Oui'}</span>
+                                        </label>
+                                    ) : (
+                                        <input
+                                            type={
+                                                p.valueType === 'DATE'
+                                                    ? 'date'
+                                                    : p.valueType === 'NUMBER' ||
+                                                      p.valueType === 'CURRENCY' ||
+                                                      p.valueType === 'PERCENT'
+                                                    ? 'number'
+                                                    : 'text'
+                                            }
+                                            defaultValue={p.defaultValue || ''}
+                                        />
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {/* Rules & Documents summary */}
+                <div className="pret-formgrid">
+                    <div className="pret-soft-block">
+                        <h4 className="pret-section-title" style={{ marginBottom: 8 }}>
+                            {isAr
+                                ? `شروط الاستفادة (${activeRules.length})`
+                                : `Conditions d’éligibilité (${activeRules.length})`}
+                        </h4>
+                        {activeRules.length === 0 ? (
+                            <span className="pret-sub">—</span>
+                        ) : (
+                            <ul style={{ margin: 0, paddingInlineStart: 18, fontSize: 13, lineHeight: 1.7 }}>
+                                {activeRules.map((r, i) => (
+                                    <li key={i}>{isAr ? r.labelAr || r.label : r.label}</li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                    <div className="pret-soft-block">
+                        <h4 className="pret-section-title" style={{ marginBottom: 8 }}>
+                            {isAr ? `الوثائق المطلوبة (${docs.length})` : `Pièces justificatives (${docs.length})`}
+                        </h4>
+                        {docs.length === 0 ? (
+                            <span className="pret-sub">
+                                {isAr ? 'لا توجد وثائق مطلوبة' : 'Aucune pièce requise.'}
+                            </span>
+                        ) : (
+                            <ul style={{ margin: 0, paddingInlineStart: 18, fontSize: 13, lineHeight: 1.7 }}>
+                                {docs.map((d, i) => (
+                                    <li key={i}>
+                                        {isAr ? d.labelAr || d.label : d.label}{' '}
+                                        {d.mandatory && (
+                                            <span className="pret-badge pink">
+                                                {isAr ? 'إجباري' : 'Obligatoire'}
+                                            </span>
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </PretModal>
+    );
+};
