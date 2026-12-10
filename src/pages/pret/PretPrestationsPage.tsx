@@ -305,7 +305,27 @@ const PretPrestationsPage: React.FC = () => {
                                 prestations.map((p) => (
                                     <tr key={p.id}>
                                         <td>
-                                            <strong>{p.label}</strong> <span className="pret-code">{p.code}</span>
+                                            <strong>{p.label}</strong> <span className="pret-code">{p.code}</span>{' '}
+                                            {(() => {
+                                                const nat = (p.versions[0]?.nature || 'PRET').toUpperCase();
+                                                return (
+                                                    <span
+                                                        className={`pret-badge ${
+                                                            nat === 'DON'
+                                                                ? 'success'
+                                                                : nat === 'PRET_DON'
+                                                                ? 'pink'
+                                                                : 'navy'
+                                                        }`}
+                                                    >
+                                                        {nat === 'DON'
+                                                            ? 'Don'
+                                                            : nat === 'PRET_DON'
+                                                            ? 'Prêt / Don'
+                                                            : 'Prêt'}
+                                                    </span>
+                                                );
+                                            })()}
                                             {p.labelAr && <span className="pret-sub">{p.labelAr}</span>}
                                             {p.tagline && <span className="pret-sub">{p.tagline}</span>}
                                         </td>

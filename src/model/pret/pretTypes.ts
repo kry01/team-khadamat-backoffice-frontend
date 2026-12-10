@@ -10,6 +10,9 @@ export interface PretAdvantageItem {
     descAr?: string | null;
 }
 
+export type PretNature = 'PRET' | 'DON' | 'PRET_DON';
+export type PretCalculationMode = 'RANGE' | 'FIXED' | 'PERCENTAGE';
+
 export interface PretRangeItem {
     id?: number | null;
     label: string;
@@ -21,6 +24,13 @@ export interface PretRangeItem {
     stepAmount: string;
     maxYears?: number | null;
     displayOrder?: number | null;
+    maxMonths?: number | null;
+    benefitKind?: 'PRET' | 'DON' | string;
+    beneficiaryType?: 'ALL' | 'ACTIVE' | 'RETIRED' | string;
+    calculationMode?: PretCalculationMode | string;
+    percentageRate?: string | null;
+    allocatedPlaces?: number | null;
+    allocatedBudget?: string | null;
 }
 
 export interface PretRepaymentItem {
@@ -163,6 +173,13 @@ export interface PretParametricConfig {
     requiredDocuments: PretDocumentItem[];
     frontSteps: PretWizardStepItem[];
     workflowSteps: PretWorkflowStepItem[];
+    nature?: PretNature | string;
+    maxPlaces?: number | null;
+    budgetPret?: string | null;
+    budgetDon?: string | null;
+    placesPret?: number | null;
+    placesDon?: number | null;
+    processingMode?: 'MANUAL' | 'AUTOMATIC' | string;
 }
 
 // ===== TYPES DE PRESTATION (MODÈLES CONFIGURABLES) =====
@@ -226,6 +243,7 @@ export interface PretVersionSummary {
     workflowStepsCount: number;
     customParamsCount: number;
     rulesCount: number;
+    nature?: PretNature | string;
 }
 
 export interface PretPrestationItem {

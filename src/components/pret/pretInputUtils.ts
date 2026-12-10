@@ -149,28 +149,43 @@ export function validateParametricConfig(
     });
 
     // Tab 3: amounts & repayment
+    const nature = (config.nature || 'PRET').toUpperCase();
     config.amountRanges.forEach((r, i) => {
-        const ref = r.label?.trim() || `Plage #${i + 1}`;
+        const ref = r.label?.trim() || `Formule #${i + 1}`;
+        const calcMode = (r.calculationMode || 'RANGE').toUpperCase();
         const minA = Number(r.minAmount || 0);
         const maxA = Number(r.maxAmount || 0);
         const stepA = Number(r.stepAmount || 0);
-        if (maxA < minA) {
-            byTab.amounts.push(`${ref} : le montant maximal doit être supérieur ou égal au montant minimal.`);
-        }
-        if (stepA <= 0) {
-            byTab.amounts.push(`${ref} : le palier doit être supérieur à 0 DH.`);
+        const pct = Number(r.percentageRate || 0);
+        if (calcMode === 'PERCENTAGE') {
+            if (pct <= 0 || pct > 100) {
+                byTab.amounts.push(`${ref} : le pourcentage doit être compris entre 0 et 100 %.`);
+            }
+        } else if (calcMode === 'FIXED') {
+            if (minA <= 0) {
+                byTab.amounts.push(`${ref} : le montant fixe doit être supérieur à 0 DH.`);
+            }
+        } else {
+            if (maxA < minA) {
+                byTab.amounts.push(`${ref} : le montant maximal doit être supérieur ou égal au montant minimal.`);
+            }
+            if (stepA <= 0) {
+                byTab.amounts.push(`${ref} : le palier doit être supérieur à 0 DH.`);
+            }
         }
         if (r.minGrade != null && r.maxGrade != null && r.maxGrade < r.minGrade) {
             byTab.amounts.push(`${ref} : l’échelle maximale doit être supérieure ou égale à l’échelle minimale.`);
         }
     });
-    config.repaymentOptions.forEach((o, i) => {
-        if (o.maxInstalments < o.minInstalments) {
-            byTab.amounts.push(
-                `Option de remboursement #${i + 1} : les échéances max (${o.maxInstalments}) doivent être ≥ aux échéances min (${o.minInstalments}).`
-            );
-        }
-    });
+    if (nature !== 'DON') {
+        config.repaymentOptions.forEach((o, i) => {
+            if (o.maxInstalments < o.minInstalments) {
+                byTab.amounts.push(
+                    `Option de remboursement #${i + 1} : les échéances max (${o.maxInstalments}) doivent être ≥ aux échéances min (${o.minInstalments}).`
+                );
+            }
+        });
+    }
 
     // Tab 4: charges
     config.charges.forEach((c, i) => {

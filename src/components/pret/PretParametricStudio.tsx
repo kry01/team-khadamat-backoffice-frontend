@@ -121,6 +121,43 @@ const BADGE_KINDS = [
     { value: 'danger', label: 'Rouge (Rejeté / Annulé)' },
 ];
 
+const NATURE_OPTIONS = [
+    { value: 'PRET', label: 'Prêt uniquement' },
+    { value: 'DON', label: 'Don uniquement (sans remboursement)' },
+    { value: 'PRET_DON', label: 'Prêt & Don (hybride selon l’échelle)' },
+];
+
+const PROCESSING_MODE_OPTIONS = [
+    { value: 'MANUAL', label: 'Avec gestionnaire (vérification pièces & validation)' },
+    { value: 'AUTOMATIC', label: 'Automatique (sans intervention gestionnaire)' },
+];
+
+const CALC_MODE_OPTIONS = [
+    { value: 'RANGE', label: 'Plage Min – Max + Palier' },
+    { value: 'FIXED', label: 'Montant fixe (DH)' },
+    { value: 'PERCENTAGE', label: 'Pourcentage (%) d’un montant déclaré' },
+];
+
+const DON_CALC_MODE_OPTIONS = [
+    { value: 'FIXED', label: 'Montant fixe (DH)' },
+    { value: 'PERCENTAGE', label: 'Pourcentage (%) d’un montant déclaré' },
+];
+
+function getApplicabilityOptions(isHybrid: boolean) {
+    const base = [
+        { value: 'ALL', label: 'Tous les adhérents' },
+        { value: 'ACTIVE', label: 'Actifs uniquement' },
+        { value: 'RETIRED', label: 'Retraités uniquement' },
+    ];
+    if (isHybrid) {
+        base.push(
+            { value: 'PRET_ONLY', label: 'Partie Prêt uniquement' },
+            { value: 'DON_ONLY', label: 'Partie Don uniquement' }
+        );
+    }
+    return base;
+}
+
 function permissionLabel(code: string): string {
     return TRANSITION_PERMISSIONS.find((p) => p.value === code)?.label || code;
 }
@@ -346,10 +383,26 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                 toast.success('Paramètre ajouté', `« ${addModal.draft.label} » ajouté.`);
                 break;
             case 'range': {
+                const isDonRange =
+                    (config.nature || 'PRET').toUpperCase() === 'DON' ||
+                    (addModal.draft.benefitKind || 'PRET').toUpperCase() === 'DON';
+                const rawMode = (addModal.draft.calculationMode || (isDonRange ? 'FIXED' : 'RANGE')).toUpperCase();
+                const calcMode = isDonRange && rawMode === 'RANGE' ? 'FIXED' : rawMode;
                 const minA = Number(addModal.draft.minAmount || 0);
                 const maxA = Number(addModal.draft.maxAmount || 0);
                 const stepA = Number(addModal.draft.stepAmount || 0);
-                if (minA < 0 || maxA < minA || stepA <= 0) {
+                const pct = Number(addModal.draft.percentageRate || 0);
+                if (calcMode === 'PERCENTAGE') {
+                    if (pct <= 0 || pct > 100) {
+                        toast.warning('Pourcentage invalide', 'Le pourcentage doit être compris entre 0 et 100 %.');
+                        return;
+                    }
+                } else if (calcMode === 'FIXED') {
+                    if (minA <= 0) {
+                        toast.warning('Montant fixe invalide', 'Le montant fixe doit être supérieur à 0 DH.');
+                        return;
+                    }
+                } else if (minA < 0 || maxA < minA || stepA <= 0) {
                     toast.warning('Plage invalide', 'Vérifiez que Montant max ≥ Montant min ≥ 0 et Palier > 0.');
                     return;
                 }
@@ -361,14 +414,17 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                     toast.warning('Échelles invalides', 'L’échelle maximale doit être supérieure ou égale à l’échelle minimale.');
                     return;
                 }
+                const normalizedDraft = {
+                    ...addModal.draft,
+                    maxAmount: calcMode === 'FIXED' ? addModal.draft.minAmount : addModal.draft.maxAmount,
+                    stepAmount: calcMode === 'RANGE' ? addModal.draft.stepAmount : '0',
+                    displayOrder: config.amountRanges.length + 1,
+                };
                 onChange({
                     ...config,
-                    amountRanges: [
-                        ...config.amountRanges,
-                        { ...addModal.draft, displayOrder: config.amountRanges.length + 1 },
-                    ],
+                    amountRanges: [...config.amountRanges, normalizedDraft],
                 });
-                toast.success('Plage ajoutée', `« ${addModal.draft.label} » ajoutée.`);
+                toast.success('Formule ajoutée', `« ${addModal.draft.label} » ajoutée.`);
                 break;
             }
             case 'repayment':
@@ -604,43 +660,194 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                     />
                                 </div>
                                 <div className="pret-field">
-                                    <label>Taux d’intérêt annuel (%)</label>
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        step="0.01"
-                                        value={config.annualRate ?? '0'}
+                                    <label>Nature de la prestation *</label>
+                                    <select
+                                        value={(config.nature || 'PRET').toUpperCase()}
                                         disabled={!canWrite}
-                                        onKeyDown={(e) => preventNegativeKeyDown(e, true)}
-                                        onChange={(e) =>
+                                        onChange={(e) => {
+                                            const nextNature = e.target.value;
+                                            const updatedRanges =
+                                                nextNature === 'DON'
+                                                    ? config.amountRanges.map((r) => {
+                                                          const curMode = (r.calculationMode || 'RANGE').toUpperCase();
+                                                          const nextMode = curMode === 'PERCENTAGE' ? 'PERCENTAGE' : 'FIXED';
+                                                          return {
+                                                              ...r,
+                                                              benefitKind: 'DON',
+                                                              calculationMode: nextMode,
+                                                              maxAmount: nextMode === 'FIXED' ? r.minAmount : r.maxAmount,
+                                                              stepAmount: '0',
+                                                              maxYears: null,
+                                                              maxMonths: null,
+                                                          };
+                                                      })
+                                                    : config.amountRanges;
                                             onChange({
                                                 ...config,
-                                                annualRate: sanitizeNonNegativeString(e.target.value, true),
-                                            })
-                                        }
-                                    />
-                                    {config.annualRate && (
-                                        <span className="pret-format-hint">{formatPercent(config.annualRate)}</span>
-                                    )}
+                                                nature: nextNature,
+                                                processingMode:
+                                                    nextNature === 'DON'
+                                                        ? 'AUTOMATIC'
+                                                        : config.processingMode || 'MANUAL',
+                                                annualRate: nextNature === 'DON' ? '0' : config.annualRate,
+                                                amountRanges: updatedRanges,
+                                            });
+                                        }}
+                                    >
+                                        {NATURE_OPTIONS.map((opt) => (
+                                            <option key={opt.value} value={opt.value}>
+                                                {opt.label}
+                                            </option>
+                                        ))}
+                                    </select>
                                 </div>
                                 <div className="pret-field">
-                                    <label>Budget de la campagne (DH)</label>
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        step="1000"
-                                        value={config.budget || ''}
+                                    <label>Mode de traitement</label>
+                                    <select
+                                        value={(config.processingMode || 'MANUAL').toUpperCase()}
                                         disabled={!canWrite}
-                                        onKeyDown={(e) => preventNegativeKeyDown(e, true)}
-                                        onChange={(e) => {
-                                            const v = sanitizeNonNegativeString(e.target.value, true);
-                                            onChange({ ...config, budget: v || null });
-                                        }}
-                                    />
-                                    {config.budget && (
-                                        <span className="pret-format-hint">{formatDh(config.budget)}</span>
-                                    )}
+                                        onChange={(e) =>
+                                            onChange({ ...config, processingMode: e.target.value })
+                                        }
+                                    >
+                                        {PROCESSING_MODE_OPTIONS.map((opt) => (
+                                            <option key={opt.value} value={opt.value}>
+                                                {opt.label}
+                                            </option>
+                                        ))}
+                                    </select>
                                 </div>
+                                {(config.nature || 'PRET').toUpperCase() !== 'DON' && (
+                                    <div className="pret-field">
+                                        <label>Taux d’intérêt annuel (%)</label>
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            step="0.01"
+                                            value={config.annualRate ?? '0'}
+                                            disabled={!canWrite}
+                                            onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                            onChange={(e) =>
+                                                onChange({
+                                                    ...config,
+                                                    annualRate: sanitizeNonNegativeString(e.target.value, true),
+                                                })
+                                            }
+                                        />
+                                        {config.annualRate && (
+                                            <span className="pret-format-hint">{formatPercent(config.annualRate)}</span>
+                                        )}
+                                    </div>
+                                )}
+                                {(config.nature || 'PRET').toUpperCase() !== 'PRET_DON' ? (
+                                    <>
+                                        <div className="pret-field">
+                                            <label>Budget de la campagne (DH)</label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                step="1000"
+                                                value={config.budget || ''}
+                                                disabled={!canWrite}
+                                                onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                                onChange={(e) => {
+                                                    const v = sanitizeNonNegativeString(e.target.value, true);
+                                                    onChange({ ...config, budget: v || null });
+                                                }}
+                                            />
+                                            {config.budget && (
+                                                <span className="pret-format-hint">{formatDh(config.budget)}</span>
+                                            )}
+                                        </div>
+                                        <div className="pret-field">
+                                            <label>Nombre de places (optionnel)</label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                value={config.maxPlaces ?? ''}
+                                                disabled={!canWrite}
+                                                onKeyDown={(e) => preventNegativeKeyDown(e, false)}
+                                                onChange={(e) =>
+                                                    onChange({
+                                                        ...config,
+                                                        maxPlaces: parseNonNegativeInt(e.target.value, 0),
+                                                    })
+                                                }
+                                            />
+                                        </div>
+                                    </>
+                                ) : (
+                                    <>
+                                        <div className="pret-field">
+                                            <label>Budget partie Prêt (DH)</label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                step="1000"
+                                                value={config.budgetPret || ''}
+                                                disabled={!canWrite}
+                                                onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                                onChange={(e) => {
+                                                    const v = sanitizeNonNegativeString(e.target.value, true);
+                                                    onChange({ ...config, budgetPret: v || null });
+                                                }}
+                                            />
+                                            {config.budgetPret && (
+                                                <span className="pret-format-hint">{formatDh(config.budgetPret)}</span>
+                                            )}
+                                        </div>
+                                        <div className="pret-field">
+                                            <label>Budget partie Don (DH)</label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                step="1000"
+                                                value={config.budgetDon || ''}
+                                                disabled={!canWrite}
+                                                onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                                onChange={(e) => {
+                                                    const v = sanitizeNonNegativeString(e.target.value, true);
+                                                    onChange({ ...config, budgetDon: v || null });
+                                                }}
+                                            />
+                                            {config.budgetDon && (
+                                                <span className="pret-format-hint">{formatDh(config.budgetDon)}</span>
+                                            )}
+                                        </div>
+                                        <div className="pret-field">
+                                            <label>Nombre de places — Partie Prêt</label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                value={config.placesPret ?? ''}
+                                                disabled={!canWrite}
+                                                onKeyDown={(e) => preventNegativeKeyDown(e, false)}
+                                                onChange={(e) =>
+                                                    onChange({
+                                                        ...config,
+                                                        placesPret: parseNonNegativeInt(e.target.value, 0),
+                                                    })
+                                                }
+                                            />
+                                        </div>
+                                        <div className="pret-field">
+                                            <label>Nombre de places — Partie Don</label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                value={config.placesDon ?? ''}
+                                                disabled={!canWrite}
+                                                onKeyDown={(e) => preventNegativeKeyDown(e, false)}
+                                                onChange={(e) =>
+                                                    onChange({
+                                                        ...config,
+                                                        placesDon: parseNonNegativeInt(e.target.value, 0),
+                                                    })
+                                                }
+                                            />
+                                        </div>
+                                    </>
+                                )}
                                 <div className="pret-field full">
                                     <label className="pret-check">
                                         <input
@@ -1049,130 +1256,171 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                     )}
 
                     {/* TAB 3: AMOUNTS & REPAYMENT */}
-                    {activeTab === 'amounts' && (
-                        <div className="pret-panel">
-                            <div className="pret-panel-head">
-                                <h3 className="pret-panel-title">3. Montants par échelle & Options de remboursement</h3>
-                                <Link to="/backoffice/pret/parametres" className="pret-btn small ghost">
-                                    <PretIcon name="settings" size={13} /> Gérer les échelles
-                                </Link>
-                            </div>
+                    {activeTab === 'amounts' && (() => {
+                        const currentNature = (config.nature || 'PRET').toUpperCase();
+                        const indexedRanges = config.amountRanges.map((r, idx) => ({ r, idx }));
+                        const pretRanges = indexedRanges.filter(
+                            ({ r }) => (r.benefitKind || 'PRET').toUpperCase() !== 'DON'
+                        );
+                        const donRanges = indexedRanges.filter(
+                            ({ r }) => (r.benefitKind || 'PRET').toUpperCase() === 'DON'
+                        );
 
-                            <div className="pret-spread" style={{ marginBottom: 14 }}>
-                                <h4 className="pret-section-title">
-                                    Plages de montant & formules ({config.amountRanges.length})
-                                </h4>
-                                {canWrite && (
-                                    <button
-                                        type="button"
-                                        className="pret-btn small"
-                                        onClick={() =>
-                                            setAddModal({
-                                                type: 'range',
-                                                draft: {
-                                                    label: '',
-                                                    labelAr: '',
-                                                    minGrade: null,
-                                                    maxGrade: null,
-                                                    minAmount: '10000',
-                                                    maxAmount: '50000',
-                                                    stepAmount: '5000',
-                                                    maxYears: 3,
-                                                },
-                                            })
-                                        }
-                                    >
-                                        <PretIcon name="plus" size={14} /> Ajouter une plage
-                                    </button>
-                                )}
-                            </div>
+                        const openAddFormulaModal = (kind: 'PRET' | 'DON') => {
+                            setAddModal({
+                                type: 'range',
+                                draft: {
+                                    label: '',
+                                    labelAr: '',
+                                    minGrade: null,
+                                    maxGrade: null,
+                                    minAmount: kind === 'DON' ? '1500' : '10000',
+                                    maxAmount: kind === 'DON' ? '1500' : '50000',
+                                    stepAmount: kind === 'DON' ? '0' : '5000',
+                                    maxYears: kind === 'DON' ? null : 3,
+                                    maxMonths: null,
+                                    benefitKind: kind,
+                                    beneficiaryType: 'ALL',
+                                    calculationMode: kind === 'DON' ? 'FIXED' : 'RANGE',
+                                    percentageRate: '',
+                                    allocatedPlaces: null,
+                                    allocatedBudget: '',
+                                },
+                            });
+                        };
 
-                            {config.amountRanges.length === 0 ? (
-                                <div className="pret-empty" style={{ padding: '20px 16px' }}>
-                                    <strong>Aucune plage de montant définie</strong>
-                                    Ajoutez au moins une plage de montant pour permettre la simulation.
-                                </div>
-                            ) : (
-                                <div className="pret-stack">
-                                    {config.amountRanges.map((r, idx) => (
-                                        <div key={idx} className="pret-soft-block">
-                                            <div className="pret-formgrid">
-                                                <div className="pret-field">
-                                                    <label>Libellé de la formule (FR)</label>
-                                                    <input
-                                                        value={r.label || ''}
-                                                        disabled={!canWrite}
-                                                        onChange={(e) => {
-                                                            const next = [...config.amountRanges];
-                                                            next[idx] = { ...r, label: e.target.value };
-                                                            onChange({ ...config, amountRanges: next });
-                                                        }}
-                                                    />
-                                                </div>
-                                                <div className="pret-field">
-                                                    <label>Libellé de la formule (AR)</label>
-                                                    <PretArabicInput
-                                                        value={r.labelAr || ''}
-                                                        disabled={!canWrite}
-                                                        onChange={(v) => {
-                                                            const next = [...config.amountRanges];
-                                                            next[idx] = { ...r, labelAr: v };
-                                                            onChange({ ...config, amountRanges: next });
-                                                        }}
-                                                    />
-                                                </div>
-                                                <div className="pret-field">
-                                                    <label>Échelle min</label>
-                                                    <select
-                                                        value={r.minGrade ?? ''}
-                                                        disabled={!canWrite}
-                                                        onChange={(e) => {
-                                                            const nextMin = e.target.value ? Number(e.target.value) : null;
-                                                            const nextMax =
-                                                                nextMin != null &&
-                                                                r.maxGrade != null &&
-                                                                r.maxGrade < nextMin
-                                                                    ? nextMin
-                                                                    : r.maxGrade;
-                                                            const next = [...config.amountRanges];
-                                                            next[idx] = { ...r, minGrade: nextMin, maxGrade: nextMax };
-                                                            onChange({ ...config, amountRanges: next });
-                                                        }}
-                                                    >
-                                                        <option value="">Toutes les échelles</option>
-                                                        {activeEchelles.map((ech) => (
-                                                            <option key={ech.id} value={ech.code}>
-                                                                {ech.label}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                </div>
-                                                <div className="pret-field">
-                                                    <label>Échelle max</label>
-                                                    <select
-                                                        value={r.maxGrade ?? ''}
-                                                        disabled={!canWrite}
-                                                        onChange={(e) => {
-                                                            const nextMax = e.target.value ? Number(e.target.value) : null;
-                                                            const next = [...config.amountRanges];
-                                                            next[idx] = { ...r, maxGrade: nextMax };
-                                                            onChange({ ...config, amountRanges: next });
-                                                        }}
-                                                    >
-                                                        <option value="">Toutes les échelles</option>
-                                                        {activeEchelles
-                                                            .filter(
-                                                                (ech) =>
-                                                                    r.minGrade == null ||
-                                                                    Number(ech.code) >= r.minGrade
-                                                            )
-                                                            .map((ech) => (
-                                                                <option key={ech.id} value={ech.code}>
-                                                                    {ech.label}
-                                                                </option>
-                                                            ))}
-                                                    </select>
-                                                </div>
+                        const renderFormulaCard = (r: PretRangeItem, idx: number, effKind: 'PRET' | 'DON') => {
+                            const rawCalcMode = (
+                                r.calculationMode || (effKind === 'DON' ? 'FIXED' : 'RANGE')
+                            ).toUpperCase();
+                            const calcMode = effKind === 'DON' && rawCalcMode === 'RANGE' ? 'FIXED' : rawCalcMode;
+                            const modeOptions = effKind === 'DON' ? DON_CALC_MODE_OPTIONS : CALC_MODE_OPTIONS;
+
+                            return (
+                                <div key={idx} className="pret-soft-block">
+                                    <div className="pret-formgrid">
+                                        <div className="pret-field">
+                                            <label>Libellé de la formule (FR)</label>
+                                            <input
+                                                value={r.label || ''}
+                                                disabled={!canWrite}
+                                                onChange={(e) => {
+                                                    const next = [...config.amountRanges];
+                                                    next[idx] = { ...r, label: e.target.value };
+                                                    onChange({ ...config, amountRanges: next });
+                                                }}
+                                            />
+                                        </div>
+                                        <div className="pret-field">
+                                            <label>Libellé de la formule (AR)</label>
+                                            <PretArabicInput
+                                                value={r.labelAr || ''}
+                                                disabled={!canWrite}
+                                                onChange={(v) => {
+                                                    const next = [...config.amountRanges];
+                                                    next[idx] = { ...r, labelAr: v };
+                                                    onChange({ ...config, amountRanges: next });
+                                                }}
+                                            />
+                                        </div>
+                                        <div className="pret-field">
+                                            <label>
+                                                {effKind === 'DON'
+                                                    ? 'Adhérents bénéficiaires du Don'
+                                                    : 'Population ciblée'}
+                                            </label>
+                                            <select
+                                                value={(r.beneficiaryType || 'ALL').toUpperCase()}
+                                                disabled={!canWrite}
+                                                onChange={(e) => {
+                                                    const next = [...config.amountRanges];
+                                                    next[idx] = { ...r, beneficiaryType: e.target.value };
+                                                    onChange({ ...config, amountRanges: next });
+                                                }}
+                                            >
+                                                <option value="ALL">Actifs & Retraités</option>
+                                                <option value="ACTIVE">Actifs uniquement</option>
+                                                <option value="RETIRED">Retraités uniquement</option>
+                                            </select>
+                                        </div>
+                                        <div className="pret-field">
+                                            <label>Mode de calcul du montant</label>
+                                            <select
+                                                value={calcMode}
+                                                disabled={!canWrite}
+                                                onChange={(e) => {
+                                                    const nextMode = e.target.value;
+                                                    const next = [...config.amountRanges];
+                                                    next[idx] = {
+                                                        ...r,
+                                                        calculationMode: nextMode,
+                                                        maxAmount: nextMode === 'FIXED' ? r.minAmount : r.maxAmount,
+                                                        stepAmount: nextMode === 'RANGE' ? r.stepAmount || '5000' : '0',
+                                                    };
+                                                    onChange({ ...config, amountRanges: next });
+                                                }}
+                                            >
+                                                {modeOptions.map((opt) => (
+                                                    <option key={opt.value} value={opt.value}>
+                                                        {opt.label}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div className="pret-field">
+                                            <label>Échelle min</label>
+                                            <select
+                                                value={r.minGrade ?? ''}
+                                                disabled={!canWrite}
+                                                onChange={(e) => {
+                                                    const nextMin = e.target.value ? Number(e.target.value) : null;
+                                                    const nextMax =
+                                                        nextMin != null &&
+                                                        r.maxGrade != null &&
+                                                        r.maxGrade < nextMin
+                                                            ? nextMin
+                                                            : r.maxGrade;
+                                                    const next = [...config.amountRanges];
+                                                    next[idx] = { ...r, minGrade: nextMin, maxGrade: nextMax };
+                                                    onChange({ ...config, amountRanges: next });
+                                                }}
+                                            >
+                                                <option value="">Toutes les échelles</option>
+                                                {activeEchelles.map((ech) => (
+                                                    <option key={ech.id} value={ech.code}>
+                                                        {ech.label}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div className="pret-field">
+                                            <label>Échelle max</label>
+                                            <select
+                                                value={r.maxGrade ?? ''}
+                                                disabled={!canWrite}
+                                                onChange={(e) => {
+                                                    const nextMax = e.target.value ? Number(e.target.value) : null;
+                                                    const next = [...config.amountRanges];
+                                                    next[idx] = { ...r, maxGrade: nextMax };
+                                                    onChange({ ...config, amountRanges: next });
+                                                }}
+                                            >
+                                                <option value="">Toutes les échelles</option>
+                                                {activeEchelles
+                                                    .filter(
+                                                        (ech) =>
+                                                            r.minGrade == null ||
+                                                            Number(ech.code) >= r.minGrade
+                                                    )
+                                                    .map((ech) => (
+                                                        <option key={ech.id} value={ech.code}>
+                                                            {ech.label}
+                                                        </option>
+                                                    ))}
+                                            </select>
+                                        </div>
+                                        {effKind !== 'DON' && (
+                                            <>
                                                 <div className="pret-field">
                                                     <label>Durée max (années)</label>
                                                     <input
@@ -1191,6 +1439,81 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                         }}
                                                     />
                                                 </div>
+                                                <div className="pret-field">
+                                                    <label>Durée max (mois — ex. 8 ou 10)</label>
+                                                    <input
+                                                        type="number"
+                                                        min={1}
+                                                        value={r.maxMonths ?? ''}
+                                                        disabled={!canWrite}
+                                                        onKeyDown={(e) => preventNegativeKeyDown(e, false)}
+                                                        onChange={(e) => {
+                                                            const next = [...config.amountRanges];
+                                                            next[idx] = {
+                                                                ...r,
+                                                                maxMonths: parseNonNegativeInt(e.target.value, 1),
+                                                            };
+                                                            onChange({ ...config, amountRanges: next });
+                                                        }}
+                                                    />
+                                                </div>
+                                            </>
+                                        )}
+                                        {calcMode === 'PERCENTAGE' ? (
+                                            <div className="pret-field">
+                                                <label>Pourcentage pris en charge (%) *</label>
+                                                <input
+                                                    type="number"
+                                                    min={0}
+                                                    max={100}
+                                                    step="0.5"
+                                                    value={r.percentageRate || ''}
+                                                    disabled={!canWrite}
+                                                    onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                                    onChange={(e) => {
+                                                        const next = [...config.amountRanges];
+                                                        next[idx] = {
+                                                            ...r,
+                                                            percentageRate: sanitizeNonNegativeString(e.target.value, true),
+                                                        };
+                                                        onChange({ ...config, amountRanges: next });
+                                                    }}
+                                                />
+                                                {r.percentageRate && (
+                                                    <span className="pret-format-hint">
+                                                        {formatPercent(r.percentageRate)}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        ) : calcMode === 'FIXED' ? (
+                                            <div className="pret-field">
+                                                <label>
+                                                    {effKind === 'DON' ? 'Montant du don (DH) *' : 'Montant fixe (DH) *'}
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    min={0}
+                                                    value={r.minAmount || ''}
+                                                    disabled={!canWrite}
+                                                    onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                                    onChange={(e) => {
+                                                        const val = sanitizeNonNegativeString(e.target.value, true);
+                                                        const next = [...config.amountRanges];
+                                                        next[idx] = {
+                                                            ...r,
+                                                            minAmount: val,
+                                                            maxAmount: val,
+                                                            stepAmount: '0',
+                                                        };
+                                                        onChange({ ...config, amountRanges: next });
+                                                    }}
+                                                />
+                                                {r.minAmount && (
+                                                    <span className="pret-format-hint">{formatDh(r.minAmount)}</span>
+                                                )}
+                                            </div>
+                                        ) : (
+                                            <>
                                                 <div className="pret-field">
                                                     <label>Montant min (DH) *</label>
                                                     <input
@@ -1254,37 +1577,199 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                         <span className="pret-format-hint">{formatDh(r.stepAmount)}</span>
                                                     )}
                                                 </div>
-                                            </div>
-                                            {canWrite && (
-                                                <div style={{ marginTop: 10, textAlign: 'right' }}>
-                                                    <button
-                                                        type="button"
-                                                        className="pret-btn small danger"
-                                                        onClick={() =>
-                                                            askDelete(r.label || 'cette plage', () =>
-                                                                onChange({
-                                                                    ...config,
-                                                                    amountRanges: config.amountRanges.filter(
-                                                                        (_, i) => i !== idx
-                                                                    ),
-                                                                })
-                                                            )
-                                                        }
-                                                    >
-                                                        <PretIcon name="trash" size={13} /> Supprimer
-                                                    </button>
-                                                </div>
+                                            </>
+                                        )}
+                                        <div className="pret-field">
+                                            <label>Places allouées (catégorie, optionnel)</label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                value={r.allocatedPlaces ?? ''}
+                                                disabled={!canWrite}
+                                                onKeyDown={(e) => preventNegativeKeyDown(e, false)}
+                                                onChange={(e) => {
+                                                    const next = [...config.amountRanges];
+                                                    next[idx] = {
+                                                        ...r,
+                                                        allocatedPlaces: parseNonNegativeInt(e.target.value, 0),
+                                                    };
+                                                    onChange({ ...config, amountRanges: next });
+                                                }}
+                                            />
+                                        </div>
+                                        <div className="pret-field">
+                                            <label>Budget alloué (DH, optionnel)</label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                step="1000"
+                                                value={r.allocatedBudget || ''}
+                                                disabled={!canWrite}
+                                                onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                                onChange={(e) => {
+                                                    const v = sanitizeNonNegativeString(e.target.value, true);
+                                                    const next = [...config.amountRanges];
+                                                    next[idx] = { ...r, allocatedBudget: v || null };
+                                                    onChange({ ...config, amountRanges: next });
+                                                }}
+                                            />
+                                            {r.allocatedBudget && (
+                                                <span className="pret-format-hint">{formatDh(r.allocatedBudget)}</span>
                                             )}
                                         </div>
-                                    ))}
+                                    </div>
+                                    {canWrite && (
+                                        <div style={{ marginTop: 10, textAlign: 'right' }}>
+                                            <button
+                                                type="button"
+                                                className="pret-btn small danger"
+                                                onClick={() =>
+                                                    askDelete(r.label || 'cette formule', () =>
+                                                        onChange({
+                                                            ...config,
+                                                            amountRanges: config.amountRanges.filter(
+                                                                (_, i) => i !== idx
+                                                            ),
+                                                        })
+                                                    )
+                                                }
+                                            >
+                                                <PretIcon name="trash" size={13} /> Supprimer
+                                            </button>
+                                        </div>
+                                    )}
                                 </div>
+                            );
+                        };
+
+                        return (
+                        <div className="pret-panel">
+                            <div className="pret-panel-head">
+                                <h3 className="pret-panel-title">3. Montants par échelle & Options de remboursement</h3>
+                                <Link to="/backoffice/pret/parametres" className="pret-btn small ghost">
+                                    <PretIcon name="settings" size={13} /> Gérer les échelles
+                                </Link>
+                            </div>
+
+                            {currentNature === 'PRET_DON' ? (
+                                <>
+                                    {/* SECTION 1: PARTIE PRÊT */}
+                                    <div className="pret-spread" style={{ marginBottom: 14 }}>
+                                        <div className="pret-actions">
+                                            <h4 className="pret-section-title">
+                                                Partie Prêt — Plages de montant & formules ({pretRanges.length})
+                                            </h4>
+                                            <span className="pret-badge navy">Prêt remboursable</span>
+                                        </div>
+                                        {canWrite && (
+                                            <button
+                                                type="button"
+                                                className="pret-btn small"
+                                                onClick={() => openAddFormulaModal('PRET')}
+                                            >
+                                                <PretIcon name="plus" size={14} /> Ajouter une formule Prêt
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    {pretRanges.length === 0 ? (
+                                        <div className="pret-empty" style={{ padding: '20px 16px' }}>
+                                            <strong>Aucune formule Prêt définie</strong>
+                                            Ajoutez une formule Prêt (ex. montant fixe 4 000 DH ou plage min–max pour les échelles ≥ 9).
+                                        </div>
+                                    ) : (
+                                        <div className="pret-stack">
+                                            {pretRanges.map(({ r, idx }) => renderFormulaCard(r, idx, 'PRET'))}
+                                        </div>
+                                    )}
+
+                                    <div className="pret-divider" />
+
+                                    {/* SECTION 2: PARTIE DON */}
+                                    <div className="pret-spread" style={{ marginBottom: 14 }}>
+                                        <div className="pret-actions">
+                                            <h4 className="pret-section-title">
+                                                Partie Don — Montant & adhérents bénéficiaires ({donRanges.length})
+                                            </h4>
+                                            <span className="pret-badge success">Don non remboursable</span>
+                                        </div>
+                                        {canWrite && (
+                                            <button
+                                                type="button"
+                                                className="pret-btn small"
+                                                onClick={() => openAddFormulaModal('DON')}
+                                            >
+                                                <PretIcon name="plus" size={14} /> Ajouter une formule Don
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    {donRanges.length === 0 ? (
+                                        <div className="pret-empty" style={{ padding: '20px 16px' }}>
+                                            <strong>Aucune formule Don définie</strong>
+                                            Ajoutez une formule Don en précisant le montant (ex. 1 500 DH) et les échelles / bénéficiaires éligibles (ex. échelle ≤ 8).
+                                        </div>
+                                    ) : (
+                                        <div className="pret-stack">
+                                            {donRanges.map(({ r, idx }) => renderFormulaCard(r, idx, 'DON'))}
+                                        </div>
+                                    )}
+                                </>
+                            ) : (
+                                <>
+                                    <div className="pret-spread" style={{ marginBottom: 14 }}>
+                                        <h4 className="pret-section-title">
+                                            {currentNature === 'DON'
+                                                ? `Formules de Don & bénéficiaires (${config.amountRanges.length})`
+                                                : `Plages de montant & formules (${config.amountRanges.length})`}
+                                        </h4>
+                                        {canWrite && (
+                                            <button
+                                                type="button"
+                                                className="pret-btn small"
+                                                onClick={() =>
+                                                    openAddFormulaModal(currentNature === 'DON' ? 'DON' : 'PRET')
+                                                }
+                                            >
+                                                <PretIcon name="plus" size={14} />{' '}
+                                                {currentNature === 'DON'
+                                                    ? 'Ajouter une formule Don'
+                                                    : 'Ajouter une formule'}
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    {config.amountRanges.length === 0 ? (
+                                        <div className="pret-empty" style={{ padding: '20px 16px' }}>
+                                            <strong>Aucune formule de montant définie</strong>
+                                            Ajoutez au moins une formule pour permettre la simulation.
+                                        </div>
+                                    ) : (
+                                        <div className="pret-stack">
+                                            {indexedRanges.map(({ r, idx }) =>
+                                                renderFormulaCard(r, idx, currentNature === 'DON' ? 'DON' : 'PRET')
+                                            )}
+                                        </div>
+                                    )}
+                                </>
                             )}
 
                             <div className="pret-divider" />
+                            {(config.nature || 'PRET').toUpperCase() === 'DON' ? (
+                                <div className="pret-alert info" style={{ marginTop: 8 }}>
+                                    <strong>Prestation de type Don :</strong> aucune option de remboursement n’est requise.
+                                </div>
+                            ) : (
+                            <>
                             <div className="pret-spread" style={{ marginBottom: 14 }}>
-                                <h4 className="pret-section-title">
-                                    Options de remboursement ({config.repaymentOptions.length})
-                                </h4>
+                                <div className="pret-actions">
+                                    <h4 className="pret-section-title">
+                                        Options de remboursement ({config.repaymentOptions.length})
+                                    </h4>
+                                    {(config.nature || 'PRET').toUpperCase() === 'PRET_DON' && (
+                                        <span className="pret-badge pink">Partie Prêt uniquement</span>
+                                    )}
+                                </div>
                                 {canWrite && (
                                     <button
                                         type="button"
@@ -1424,8 +1909,11 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                     ))}
                                 </div>
                             )}
+                            </>
+                            )}
                         </div>
-                    )}
+                        );
+                    })()}
 
                     {/* TAB 4: CHARGES & INSURANCE */}
                     {activeTab === 'charges' && (
@@ -1573,6 +2061,24 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                             onChange({ ...config, charges: next });
                                                         }}
                                                     />
+                                                </div>
+                                                <div className="pret-field">
+                                                    <label>Applicabilité</label>
+                                                    <select
+                                                        value={c.beneficiaryType || 'ALL'}
+                                                        disabled={!canWrite}
+                                                        onChange={(e) => {
+                                                            const next = [...config.charges];
+                                                            next[idx] = { ...c, beneficiaryType: e.target.value };
+                                                            onChange({ ...config, charges: next });
+                                                        }}
+                                                    >
+                                                        {getApplicabilityOptions((config.nature || 'PRET').toUpperCase() === 'PRET_DON').map((opt) => (
+                                                            <option key={opt.value} value={opt.value}>
+                                                                {opt.label}
+                                                            </option>
+                                                        ))}
+                                                    </select>
                                                 </div>
                                             </div>
                                             {canWrite && (
@@ -1745,6 +2251,24 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                         }}
                                                     />
                                                 </div>
+                                                <div className="pret-field">
+                                                    <label>Applicabilité</label>
+                                                    <select
+                                                        value={rule.targetPopulation || 'ALL'}
+                                                        disabled={!canWrite}
+                                                        onChange={(e) => {
+                                                            const next = [...config.eligibilityRules];
+                                                            next[idx] = { ...rule, targetPopulation: e.target.value };
+                                                            onChange({ ...config, eligibilityRules: next });
+                                                        }}
+                                                    >
+                                                        {getApplicabilityOptions((config.nature || 'PRET').toUpperCase() === 'PRET_DON').map((opt) => (
+                                                            <option key={opt.value} value={opt.value}>
+                                                                {opt.label}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
                                             </div>
                                             <div className="pret-spread" style={{ marginTop: 10 }}>
                                                 <label className="pret-check">
@@ -1901,6 +2425,24 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                             onChange({ ...config, requiredDocuments: next });
                                                         }}
                                                     />
+                                                </div>
+                                                <div className="pret-field">
+                                                    <label>Applicabilité</label>
+                                                    <select
+                                                        value={doc.condition || 'ALL'}
+                                                        disabled={!canWrite}
+                                                        onChange={(e) => {
+                                                            const next = [...config.requiredDocuments];
+                                                            next[idx] = { ...doc, condition: e.target.value };
+                                                            onChange({ ...config, requiredDocuments: next });
+                                                        }}
+                                                    >
+                                                        {getApplicabilityOptions((config.nature || 'PRET').toUpperCase() === 'PRET_DON').map((opt) => (
+                                                            <option key={opt.value} value={opt.value}>
+                                                                {opt.label}
+                                                            </option>
+                                                        ))}
+                                                    </select>
                                                 </div>
                                             </div>
                                             <div className="pret-spread" style={{ marginTop: 10 }}>
@@ -2115,6 +2657,24 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                             onChange({ ...config, frontSteps: next });
                                                         }}
                                                     />
+                                                </div>
+                                                <div className="pret-field">
+                                                    <label>Applicabilité</label>
+                                                    <select
+                                                        value={s.condition || 'ALL'}
+                                                        disabled={!canWrite}
+                                                        onChange={(e) => {
+                                                            const next = [...config.frontSteps];
+                                                            next[idx] = { ...s, condition: e.target.value };
+                                                            onChange({ ...config, frontSteps: next });
+                                                        }}
+                                                    >
+                                                        {getApplicabilityOptions((config.nature || 'PRET').toUpperCase() === 'PRET_DON').map((opt) => (
+                                                            <option key={opt.value} value={opt.value}>
+                                                                {opt.label}
+                                                            </option>
+                                                        ))}
+                                                    </select>
                                                 </div>
                                                 {s.stepType?.startsWith('CONSENT_') && (
                                                     <>
@@ -2425,6 +2985,24 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                             onChange({ ...config, workflowSteps: next });
                                                         }}
                                                     />
+                                                </div>
+                                                <div className="pret-field">
+                                                    <label>Applicabilité</label>
+                                                    <select
+                                                        value={wf.condition || 'ALL'}
+                                                        disabled={!canWrite}
+                                                        onChange={(e) => {
+                                                            const next = [...config.workflowSteps];
+                                                            next[idx] = { ...wf, condition: e.target.value };
+                                                            onChange({ ...config, workflowSteps: next });
+                                                        }}
+                                                    >
+                                                        {getApplicabilityOptions((config.nature || 'PRET').toUpperCase() === 'PRET_DON').map((opt) => (
+                                                            <option key={opt.value} value={opt.value}>
+                                                                {opt.label}
+                                                            </option>
+                                                        ))}
+                                                    </select>
                                                 </div>
                                             </div>
 
@@ -2789,6 +3367,79 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                             }
                                         />
                                     </div>
+                                    {(config.nature || 'PRET').toUpperCase() === 'PRET_DON' && (
+                                        <div className="pret-field">
+                                            <label>Nature de cette formule *</label>
+                                            <select
+                                                value={(addModal.draft.benefitKind || 'PRET').toUpperCase()}
+                                                onChange={(e) => {
+                                                    const nextKind = e.target.value;
+                                                    const curMode = (addModal.draft.calculationMode || 'RANGE').toUpperCase();
+                                                    const nextMode =
+                                                        nextKind === 'DON' && curMode === 'RANGE' ? 'FIXED' : curMode;
+                                                    setAddModal({
+                                                        ...addModal,
+                                                        draft: {
+                                                            ...addModal.draft,
+                                                            benefitKind: nextKind,
+                                                            calculationMode: nextMode,
+                                                            maxAmount: nextMode === 'FIXED' ? addModal.draft.minAmount : addModal.draft.maxAmount,
+                                                            stepAmount: nextMode === 'FIXED' ? '0' : addModal.draft.stepAmount,
+                                                            maxYears: nextKind === 'DON' ? null : addModal.draft.maxYears,
+                                                            maxMonths: nextKind === 'DON' ? null : addModal.draft.maxMonths,
+                                                        },
+                                                    });
+                                                }}
+                                            >
+                                                <option value="PRET">Prêt (remboursable)</option>
+                                                <option value="DON">Don (non remboursable)</option>
+                                            </select>
+                                        </div>
+                                    )}
+                                    <div className="pret-field">
+                                        <label>Population ciblée</label>
+                                        <select
+                                            value={(addModal.draft.beneficiaryType || 'ALL').toUpperCase()}
+                                            onChange={(e) =>
+                                                setAddModal({
+                                                    ...addModal,
+                                                    draft: { ...addModal.draft, beneficiaryType: e.target.value },
+                                                })
+                                            }
+                                        >
+                                            <option value="ALL">Actifs & Retraités</option>
+                                            <option value="ACTIVE">Actifs uniquement</option>
+                                            <option value="RETIRED">Retraités uniquement</option>
+                                        </select>
+                                    </div>
+                                    <div className="pret-field">
+                                        <label>Mode de calcul du montant</label>
+                                        <select
+                                            value={(() => {
+                                                const isDonDraft =
+                                                    (config.nature || 'PRET').toUpperCase() === 'DON' ||
+                                                    (addModal.draft.benefitKind || 'PRET').toUpperCase() === 'DON';
+                                                const raw = (addModal.draft.calculationMode || (isDonDraft ? 'FIXED' : 'RANGE')).toUpperCase();
+                                                return isDonDraft && raw === 'RANGE' ? 'FIXED' : raw;
+                                            })()}
+                                            onChange={(e) =>
+                                                setAddModal({
+                                                    ...addModal,
+                                                    draft: { ...addModal.draft, calculationMode: e.target.value },
+                                                })
+                                            }
+                                        >
+                                            {((config.nature || 'PRET').toUpperCase() === 'DON' ||
+                                            (addModal.draft.benefitKind || 'PRET').toUpperCase() === 'DON'
+                                                ? DON_CALC_MODE_OPTIONS
+                                                : CALC_MODE_OPTIONS
+                                            ).map((opt) => (
+                                                <option key={opt.value} value={opt.value}>
+                                                    {opt.label}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
                                     <div className="pret-field">
                                         <label>Échelle min</label>
                                         <select
@@ -2843,81 +3494,160 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                 ))}
                                         </select>
                                     </div>
-                                    <div className="pret-field">
-                                        <label>Durée max (années)</label>
-                                        <input
-                                            type="number"
-                                            min={1}
-                                            value={addModal.draft.maxYears ?? ''}
-                                            onKeyDown={(e) => preventNegativeKeyDown(e, false)}
-                                            onChange={(e) =>
-                                                setAddModal({
-                                                    ...addModal,
-                                                    draft: {
-                                                        ...addModal.draft,
-                                                        maxYears: parseNonNegativeInt(e.target.value, 1),
-                                                    },
-                                                })
-                                            }
-                                        />
-                                    </div>
-                                    <div className="pret-field">
-                                        <label>Montant min (DH) *</label>
-                                        <input
-                                            type="number"
-                                            min={0}
-                                            value={addModal.draft.minAmount}
-                                            onKeyDown={(e) => preventNegativeKeyDown(e, true)}
-                                            onChange={(e) =>
-                                                setAddModal({
-                                                    ...addModal,
-                                                    draft: {
-                                                        ...addModal.draft,
-                                                        minAmount: sanitizeNonNegativeString(e.target.value, true),
-                                                    },
-                                                })
-                                            }
-                                            required
-                                        />
-                                    </div>
-                                    <div className="pret-field">
-                                        <label>Montant max (DH) *</label>
-                                        <input
-                                            type="number"
-                                            min={0}
-                                            value={addModal.draft.maxAmount}
-                                            onKeyDown={(e) => preventNegativeKeyDown(e, true)}
-                                            onChange={(e) =>
-                                                setAddModal({
-                                                    ...addModal,
-                                                    draft: {
-                                                        ...addModal.draft,
-                                                        maxAmount: sanitizeNonNegativeString(e.target.value, true),
-                                                    },
-                                                })
-                                            }
-                                            required
-                                        />
-                                    </div>
-                                    <div className="pret-field">
-                                        <label>Palier (DH) *</label>
-                                        <input
-                                            type="number"
-                                            min={1}
-                                            value={addModal.draft.stepAmount}
-                                            onKeyDown={(e) => preventNegativeKeyDown(e, true)}
-                                            onChange={(e) =>
-                                                setAddModal({
-                                                    ...addModal,
-                                                    draft: {
-                                                        ...addModal.draft,
-                                                        stepAmount: sanitizeNonNegativeString(e.target.value, true),
-                                                    },
-                                                })
-                                            }
-                                            required
-                                        />
-                                    </div>
+                                    {(config.nature || 'PRET').toUpperCase() !== 'DON' &&
+                                        (addModal.draft.benefitKind || 'PRET').toUpperCase() !== 'DON' && (
+                                            <>
+                                                <div className="pret-field">
+                                                    <label>Durée max (années)</label>
+                                                    <input
+                                                        type="number"
+                                                        min={1}
+                                                        value={addModal.draft.maxYears ?? ''}
+                                                        onKeyDown={(e) => preventNegativeKeyDown(e, false)}
+                                                        onChange={(e) =>
+                                                            setAddModal({
+                                                                ...addModal,
+                                                                draft: {
+                                                                    ...addModal.draft,
+                                                                    maxYears: parseNonNegativeInt(e.target.value, 1),
+                                                                },
+                                                            })
+                                                        }
+                                                    />
+                                                </div>
+                                                <div className="pret-field">
+                                                    <label>Durée max (mois)</label>
+                                                    <input
+                                                        type="number"
+                                                        min={1}
+                                                        value={addModal.draft.maxMonths ?? ''}
+                                                        onKeyDown={(e) => preventNegativeKeyDown(e, false)}
+                                                        onChange={(e) =>
+                                                            setAddModal({
+                                                                ...addModal,
+                                                                draft: {
+                                                                    ...addModal.draft,
+                                                                    maxMonths: parseNonNegativeInt(e.target.value, 1),
+                                                                },
+                                                            })
+                                                        }
+                                                    />
+                                                </div>
+                                            </>
+                                        )}
+                                    {(addModal.draft.calculationMode || 'RANGE').toUpperCase() === 'PERCENTAGE' ? (
+                                        <div className="pret-field">
+                                            <label>Pourcentage pris en charge (%) *</label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                max={100}
+                                                step="0.5"
+                                                value={addModal.draft.percentageRate || ''}
+                                                onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                                onChange={(e) =>
+                                                    setAddModal({
+                                                        ...addModal,
+                                                        draft: {
+                                                            ...addModal.draft,
+                                                            percentageRate: sanitizeNonNegativeString(e.target.value, true),
+                                                        },
+                                                    })
+                                                }
+                                                required
+                                            />
+                                        </div>
+                                    ) : ((config.nature || 'PRET').toUpperCase() === 'DON' ||
+                                          (addModal.draft.benefitKind || 'PRET').toUpperCase() === 'DON' ||
+                                          (addModal.draft.calculationMode || 'RANGE').toUpperCase() === 'FIXED') ? (
+                                        <div className="pret-field">
+                                            <label>
+                                                {(config.nature || 'PRET').toUpperCase() === 'DON' ||
+                                                (addModal.draft.benefitKind || 'PRET').toUpperCase() === 'DON'
+                                                    ? 'Montant du don (DH) *'
+                                                    : 'Montant fixe (DH) *'}
+                                            </label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                value={addModal.draft.minAmount}
+                                                onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                                onChange={(e) => {
+                                                    const v = sanitizeNonNegativeString(e.target.value, true);
+                                                    setAddModal({
+                                                        ...addModal,
+                                                        draft: {
+                                                            ...addModal.draft,
+                                                            minAmount: v,
+                                                            maxAmount: v,
+                                                            stepAmount: '0',
+                                                        },
+                                                    });
+                                                }}
+                                                required
+                                            />
+                                        </div>
+                                    ) : (
+                                        <>
+                                            <div className="pret-field">
+                                                <label>Montant min (DH) *</label>
+                                                <input
+                                                    type="number"
+                                                    min={0}
+                                                    value={addModal.draft.minAmount}
+                                                    onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                                    onChange={(e) =>
+                                                        setAddModal({
+                                                            ...addModal,
+                                                            draft: {
+                                                                ...addModal.draft,
+                                                                minAmount: sanitizeNonNegativeString(e.target.value, true),
+                                                            },
+                                                        })
+                                                    }
+                                                    required
+                                                />
+                                            </div>
+                                            <div className="pret-field">
+                                                <label>Montant max (DH) *</label>
+                                                <input
+                                                    type="number"
+                                                    min={0}
+                                                    value={addModal.draft.maxAmount}
+                                                    onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                                    onChange={(e) =>
+                                                        setAddModal({
+                                                            ...addModal,
+                                                            draft: {
+                                                                ...addModal.draft,
+                                                                maxAmount: sanitizeNonNegativeString(e.target.value, true),
+                                                            },
+                                                        })
+                                                    }
+                                                    required
+                                                />
+                                            </div>
+                                            <div className="pret-field">
+                                                <label>Palier (DH) *</label>
+                                                <input
+                                                    type="number"
+                                                    min={1}
+                                                    value={addModal.draft.stepAmount}
+                                                    onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                                    onChange={(e) =>
+                                                        setAddModal({
+                                                            ...addModal,
+                                                            draft: {
+                                                                ...addModal.draft,
+                                                                stepAmount: sanitizeNonNegativeString(e.target.value, true),
+                                                            },
+                                                        })
+                                                    }
+                                                    required
+                                                />
+                                            </div>
+                                        </>
+                                    )}
                                 </>
                             )}
 

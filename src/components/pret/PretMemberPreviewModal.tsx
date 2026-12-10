@@ -22,26 +22,64 @@ export const PretMemberPreviewModal: React.FC<PretMemberPreviewModalProps> = ({
     config,
 }) => {
     const [lang, setLang] = useState<'fr' | 'ar'>('fr');
+    // Admin-only simulation controls: in production Front-Office, both population & grade come from the logged-in adherent's session.
     const [simPopulation, setSimPopulation] = useState<'ACTIVE' | 'RETIRED'>('ACTIVE');
-    const [selectedRangeIdx, setSelectedRangeIdx] = useState(0);
+    const [simGrade, setSimGrade] = useState<number>(10);
     const [simAmount, setSimAmount] = useState<number | null>(null);
+    const [simDeclaredBase, setSimDeclaredBase] = useState<number>(3000);
     const [simInstalments, setSimInstalments] = useState<number | null>(null);
     const [activeStepIdx, setActiveStepIdx] = useState(0);
 
+    const nature = (config.nature || 'PRET').toUpperCase();
     const ranges = config.amountRanges || [];
-    const safeRangeIdx = Math.min(selectedRangeIdx, Math.max(0, ranges.length - 1));
-    const activeRange = ranges[safeRangeIdx] || null;
 
+    // Automatically resolve the matching formula from the logged-in member's population + grade (never typed by the adherent)
+    const activeRange = useMemo(() => {
+        if (ranges.length === 0) return null;
+        const match = ranges.find((r) => {
+            const pop = (r.beneficiaryType || 'ALL').toUpperCase();
+            const popOk = pop === 'ALL' || pop === simPopulation;
+            const minOk = r.minGrade == null || simGrade >= r.minGrade;
+            const maxOk = r.maxGrade == null || simGrade <= r.maxGrade;
+            return popOk && minOk && maxOk;
+        });
+        return match || ranges[0];
+    }, [ranges, simPopulation, simGrade]);
+
+    const resolvedKind: 'PRET' | 'DON' =
+        nature === 'DON'
+            ? 'DON'
+            : nature === 'PRET'
+            ? 'PRET'
+            : (activeRange?.benefitKind || 'PRET').toUpperCase() === 'DON'
+            ? 'DON'
+            : 'PRET';
+
+    const calcMode = (activeRange?.calculationMode || 'RANGE').toUpperCase();
     const minAmount = activeRange ? Math.max(0, Number(activeRange.minAmount || 0)) : 0;
     const maxAmount = activeRange ? Math.max(minAmount, Number(activeRange.maxAmount || minAmount)) : 0;
     const stepAmount = activeRange ? Math.max(1, Number(activeRange.stepAmount || 1000)) : 1000;
+    const pctRate = activeRange ? Math.max(0, Number(activeRange.percentageRate || 0)) : 0;
 
     const effectiveAmount = useMemo(() => {
+        if (calcMode === 'FIXED') return minAmount;
+        if (calcMode === 'PERCENTAGE') return Math.round((simDeclaredBase * pctRate) / 100);
         if (simAmount === null) return Math.min(maxAmount, minAmount + stepAmount * 2);
         return Math.min(maxAmount, Math.max(minAmount, simAmount));
-    }, [simAmount, minAmount, maxAmount, stepAmount]);
+    }, [calcMode, simDeclaredBase, pctRate, simAmount, minAmount, maxAmount, stepAmount]);
+
+    const matchesApplicability = (cond?: string | null) => {
+        const c = (cond || 'ALL').toUpperCase();
+        if (c === 'ALL') return true;
+        if (c === 'ACTIVE') return simPopulation === 'ACTIVE';
+        if (c === 'RETIRED') return simPopulation === 'RETIRED';
+        if (c === 'PRET_ONLY') return resolvedKind === 'PRET';
+        if (c === 'DON_ONLY') return resolvedKind === 'DON';
+        return true;
+    };
 
     const matchingRepayment = useMemo(() => {
+        if (resolvedKind === 'DON') return null;
         const list = config.repaymentOptions || [];
         return (
             list.find((o) => o.beneficiaryType === simPopulation) ||
@@ -49,7 +87,7 @@ export const PretMemberPreviewModal: React.FC<PretMemberPreviewModalProps> = ({
             list[0] ||
             null
         );
-    }, [config.repaymentOptions, simPopulation]);
+    }, [config.repaymentOptions, simPopulation, resolvedKind]);
 
     const minInst = matchingRepayment ? Math.max(1, matchingRepayment.minInstalments) : 1;
     const maxInst = matchingRepayment ? Math.max(minInst, matchingRepayment.maxInstalments) : 12;
@@ -60,12 +98,12 @@ export const PretMemberPreviewModal: React.FC<PretMemberPreviewModalProps> = ({
 
     // Calculate estimated charges + instalment
     const simulation = useMemo(() => {
-        const annualRate = Math.max(0, Number(config.annualRate || 0)) / 100;
+        const annualRate = resolvedKind === 'DON' ? 0 : Math.max(0, Number(config.annualRate || 0)) / 100;
         const periodsPerYear = matchingRepayment?.frequency === 'MONTHLY' ? 12 : 6;
         const periodRate = annualRate / periodsPerYear;
 
         let instalmentAmount = 0;
-        if (effectiveInst > 0) {
+        if (resolvedKind === 'PRET' && effectiveInst > 0) {
             if (periodRate === 0) {
                 instalmentAmount = effectiveAmount / effectiveInst;
             } else {
@@ -74,7 +112,8 @@ export const PretMemberPreviewModal: React.FC<PretMemberPreviewModalProps> = ({
             }
         }
 
-        const totalCharges = (config.charges || []).reduce((acc, c) => {
+        const applicableCharges = (config.charges || []).filter((c) => matchesApplicability(c.beneficiaryType));
+        const totalCharges = applicableCharges.reduce((acc, c) => {
             const pct = Math.max(0, Number(c.ratePercent || 0));
             const fixed = Math.max(0, Number(c.fixedAmount || 0));
             return acc + (effectiveAmount * pct) / 100 + fixed;
@@ -88,16 +127,17 @@ export const PretMemberPreviewModal: React.FC<PretMemberPreviewModalProps> = ({
             periodLabelFr: matchingRepayment?.frequency === 'MONTHLY' ? 'Mensualité estimée' : 'Échéance bimestrielle estimée',
             periodLabelAr: matchingRepayment?.frequency === 'MONTHLY' ? 'القسط الشهري التقديري' : 'القسط نصف الشهري التقديري',
         };
-    }, [config.annualRate, config.charges, effectiveAmount, effectiveInst, matchingRepayment]);
+    }, [config.annualRate, config.charges, effectiveAmount, effectiveInst, matchingRepayment, resolvedKind, simPopulation]);
 
     const isAr = lang === 'ar';
-    const activeSteps = (config.frontSteps || []).filter((s) => s.active);
+    const activeSteps = (config.frontSteps || []).filter((s) => s.active && matchesApplicability(s.condition));
     const safeStepIdx = Math.min(activeStepIdx, Math.max(0, activeSteps.length - 1));
     const currentStep = activeSteps[safeStepIdx] || null;
     const infoParams = (config.customParameters || []).filter((p) => p.active && p.category === 'INFO');
     const saisieParams = (config.customParameters || []).filter((p) => p.active && p.category === 'SAISIE');
-    const activeRules = (config.eligibilityRules || []).filter((r) => r.active);
-    const docs = config.requiredDocuments || [];
+    const activeRules = (config.eligibilityRules || []).filter((r) => r.active && matchesApplicability(r.targetPopulation));
+    const docs = (config.requiredDocuments || []).filter((d) => matchesApplicability(d.condition));
+    const gradeLabel = simGrade >= 12 ? (isAr ? 'خارج السلم' : 'Hors échelle (HE)') : `${isAr ? 'السلم' : 'Échelle'} ${simGrade}`;
 
     return (
         <PretModal
@@ -113,24 +153,55 @@ export const PretMemberPreviewModal: React.FC<PretMemberPreviewModalProps> = ({
             }
         >
             <div className="pret-stack" dir={isAr ? 'rtl' : 'ltr'}>
-                {/* Language Switcher */}
-                <div className="pret-spread" dir="ltr">
-                    <span className="pret-badge">Simulation Front-Office</span>
-                    <div className="pret-filter-tabs" role="tablist" aria-label="Langue d’aperçu">
-                        <button
-                            type="button"
-                            className={`pret-filter-tab${lang === 'fr' ? ' active' : ''}`}
-                            onClick={() => setLang('fr')}
-                        >
-                            Français (FR)
-                        </button>
-                        <button
-                            type="button"
-                            className={`pret-filter-tab${lang === 'ar' ? ' active' : ''}`}
-                            onClick={() => setLang('ar')}
-                        >
-                            العربية (AR)
-                        </button>
+                {/* Admin Test Bar: simulated logged-in member profile + language */}
+                <div className="pret-soft-block" dir="ltr" style={{ padding: '10px 14px', background: '#f8fafc' }}>
+                    <div className="pret-spread" style={{ flexWrap: 'wrap', gap: 10 }}>
+                        <div className="pret-actions" style={{ gap: 8 }}>
+                            <span className="pret-badge">Profil connecté simulé (test admin)</span>
+                            <select
+                                value={simPopulation}
+                                onChange={(e) => {
+                                    setSimPopulation(e.target.value as 'ACTIVE' | 'RETIRED');
+                                    setSimAmount(null);
+                                    setSimInstalments(null);
+                                }}
+                                style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--line)', fontSize: 12.5 }}
+                            >
+                                <option value="ACTIVE">Adhérent Actif</option>
+                                <option value="RETIRED">Adhérent Retraité</option>
+                            </select>
+                            <select
+                                value={simGrade}
+                                onChange={(e) => {
+                                    setSimGrade(Number(e.target.value));
+                                    setSimAmount(null);
+                                }}
+                                style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid var(--line)', fontSize: 12.5 }}
+                            >
+                                {Array.from({ length: 11 }, (_, i) => i + 1).map((g) => (
+                                    <option key={g} value={g}>
+                                        Échelle {g}
+                                    </option>
+                                ))}
+                                <option value={12}>Hors échelle (HE)</option>
+                            </select>
+                        </div>
+                        <div className="pret-filter-tabs" role="tablist" aria-label="Langue d’aperçu">
+                            <button
+                                type="button"
+                                className={`pret-filter-tab${lang === 'fr' ? ' active' : ''}`}
+                                onClick={() => setLang('fr')}
+                            >
+                                Français (FR)
+                            </button>
+                            <button
+                                type="button"
+                                className={`pret-filter-tab${lang === 'ar' ? ' active' : ''}`}
+                                onClick={() => setLang('ar')}
+                            >
+                                العربية (AR)
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -140,9 +211,28 @@ export const PretMemberPreviewModal: React.FC<PretMemberPreviewModalProps> = ({
                         <div>
                             <div className="pret-actions" style={{ marginBottom: 6 }}>
                                 {badge && <span className="pret-badge pink">{badge}</span>}
-                                <span className="pret-badge">
-                                    {isAr ? 'نسبة الفائدة:' : 'Taux annuel :'} {formatPercent(config.annualRate || '0')}
+                                <span className={`pret-badge ${resolvedKind === 'DON' ? 'success' : 'navy'}`}>
+                                    {nature === 'PRET_DON'
+                                        ? resolvedKind === 'DON'
+                                            ? isAr
+                                                ? 'منحة (حسب سلمك)'
+                                                : 'Don (attribué selon votre échelle)'
+                                            : isAr
+                                            ? 'سلف (حسب سلمك)'
+                                            : 'Prêt (attribué selon votre échelle)'
+                                        : resolvedKind === 'DON'
+                                        ? isAr
+                                            ? 'منحة بدون تسديد'
+                                            : 'Don (sans remboursement)'
+                                        : isAr
+                                        ? 'سلف'
+                                        : 'Prêt'}
                                 </span>
+                                {resolvedKind === 'PRET' && (
+                                    <span className="pret-badge">
+                                        {isAr ? 'نسبة الفائدة:' : 'Taux annuel :'} {formatPercent(config.annualRate || '0')}
+                                    </span>
+                                )}
                                 {config.budget && (
                                     <span className="pret-badge">
                                         {isAr ? 'الميزانية:' : 'Enveloppe :'} {formatDh(config.budget)}
@@ -195,120 +285,137 @@ export const PretMemberPreviewModal: React.FC<PretMemberPreviewModalProps> = ({
                 <div className="pret-soft-block">
                     <div className="pret-spread" style={{ marginBottom: 12 }}>
                         <h4 className="pret-section-title">
-                            {isAr ? 'محاكاة القرض والأقساط' : 'Simulateur Montant & Échéances'}
+                            {resolvedKind === 'DON'
+                                ? isAr
+                                    ? 'تفاصيل المنحة المستحقة'
+                                    : 'Montant du Don (calculé automatiquement)'
+                                : isAr
+                                ? 'محاكاة القرض والأقساط'
+                                : 'Simulateur Montant & Échéances'}
                         </h4>
-                        <div className="pret-actions">
-                            <button
-                                type="button"
-                                className={`pret-btn small ${simPopulation === 'ACTIVE' ? 'navy' : 'secondary'}`}
-                                onClick={() => {
-                                    setSimPopulation('ACTIVE');
-                                    setSimInstalments(null);
-                                }}
-                            >
-                                {isAr ? 'منخرط نشط' : 'Actif'}
-                            </button>
-                            <button
-                                type="button"
-                                className={`pret-btn small ${simPopulation === 'RETIRED' ? 'navy' : 'secondary'}`}
-                                onClick={() => {
-                                    setSimPopulation('RETIRED');
-                                    setSimInstalments(null);
-                                }}
-                            >
-                                {isAr ? 'متقاعد' : 'Retraité'}
-                            </button>
-                        </div>
+                        <span className="pret-badge">
+                            {isAr ? 'معطيات الحساب المتصل:' : 'Profil connecté (lecture seule) :'}{' '}
+                            <strong>
+                                {simPopulation === 'ACTIVE' ? (isAr ? 'نشط' : 'Actif') : isAr ? 'متقاعد' : 'Retraité'} ·{' '}
+                                {gradeLabel}
+                            </strong>
+                        </span>
                     </div>
 
                     {ranges.length === 0 ? (
                         <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
-                            Ajoutez au moins une plage de montant dans l’onglet 3 pour activer la simulation.
+                            Ajoutez au moins une formule de montant dans l’onglet 3 pour activer la simulation.
                         </p>
                     ) : (
                         <div className="pret-stack" style={{ gap: 14 }}>
-                            {ranges.length > 1 && (
-                                <div className="pret-field">
-                                    <label>{isAr ? 'اختر الصيغة' : 'Formule / Plage de montant'}</label>
-                                    <select
-                                        value={safeRangeIdx}
-                                        onChange={(e) => {
-                                            setSelectedRangeIdx(Number(e.target.value));
-                                            setSimAmount(null);
-                                        }}
-                                    >
-                                        {ranges.map((r, i) => (
-                                            <option key={i} value={i}>
-                                                {(isAr ? r.labelAr || r.label : r.label) || `Formule #${i + 1}`} (
-                                                {formatDh(r.minAmount)} – {formatDh(r.maxAmount)})
-                                            </option>
-                                        ))}
-                                    </select>
+                            {activeRange && (
+                                <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                                    {isAr ? 'الصيغة المطبقة تلقائيا:' : 'Formule appliquée automatiquement selon votre profil :'}{' '}
+                                    <strong style={{ color: 'var(--fos-navy)' }}>
+                                        {(isAr ? activeRange.labelAr || activeRange.label : activeRange.label) ||
+                                            (resolvedKind === 'DON' ? 'Don' : 'Prêt')}
+                                    </strong>
                                 </div>
                             )}
 
                             <div className="pret-formgrid">
-                                <div className="pret-field">
-                                    <div className="pret-spread">
-                                        <label>{isAr ? 'المبلغ المطلوب' : 'Montant souhaité'}</label>
-                                        <strong style={{ color: 'var(--fos-pink)', fontSize: 14 }}>
-                                            {formatDh(effectiveAmount)}
-                                        </strong>
+                                {calcMode === 'FIXED' ? (
+                                    <div className="pret-field">
+                                        <label>{isAr ? 'المبلغ المحدد' : 'Montant forfaitaire (fixe)'}</label>
+                                        <div style={{ padding: '10px 12px', borderRadius: 8, background: '#fff', border: '1px solid var(--line)', fontWeight: 700, color: 'var(--fos-pink)', fontSize: 16 }}>
+                                            {formatDh(minAmount)}
+                                        </div>
                                     </div>
-                                    <input
-                                        type="range"
-                                        min={minAmount}
-                                        max={maxAmount}
-                                        step={stepAmount}
-                                        value={effectiveAmount}
-                                        onChange={(e) => setSimAmount(Number(e.target.value))}
-                                    />
-                                    <div className="pret-spread" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                                        <span>{formatDh(minAmount)}</span>
-                                        <span>
-                                            {isAr ? 'العتبة:' : 'Palier :'} {formatDh(stepAmount)}
+                                ) : calcMode === 'PERCENTAGE' ? (
+                                    <div className="pret-field">
+                                        <label>
+                                            {isAr
+                                                ? `سعر التذكرة / المبلغ المصرح به (${pctRate}%)`
+                                                : `Montant déclaré du justificatif (prise en charge ${formatPercent(pctRate)})`}
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            step={100}
+                                            value={simDeclaredBase}
+                                            onChange={(e) => setSimDeclaredBase(Math.max(0, Number(e.target.value) || 0))}
+                                        />
+                                        <span className="pret-format-hint">
+                                            {isAr ? 'المبلغ المستحق:' : 'Montant pris en charge :'} {formatDh(effectiveAmount)}
                                         </span>
-                                        <span>{formatDh(maxAmount)}</span>
                                     </div>
-                                </div>
+                                ) : (
+                                    <div className="pret-field">
+                                        <div className="pret-spread">
+                                            <label>{isAr ? 'المبلغ المطلوب' : 'Montant souhaité'}</label>
+                                            <strong style={{ color: 'var(--fos-pink)', fontSize: 14 }}>
+                                                {formatDh(effectiveAmount)}
+                                            </strong>
+                                        </div>
+                                        <input
+                                            type="range"
+                                            min={minAmount}
+                                            max={maxAmount}
+                                            step={stepAmount}
+                                            value={effectiveAmount}
+                                            onChange={(e) => setSimAmount(Number(e.target.value))}
+                                        />
+                                        <div className="pret-spread" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                                            <span>{formatDh(minAmount)}</span>
+                                            <span>
+                                                {isAr ? 'العتبة:' : 'Palier :'} {formatDh(stepAmount)}
+                                            </span>
+                                            <span>{formatDh(maxAmount)}</span>
+                                        </div>
+                                    </div>
+                                )}
 
-                                <div className="pret-field">
-                                    <div className="pret-spread">
-                                        <label>{isAr ? 'عدد الأقساط' : 'Nombre d’échéances'}</label>
-                                        <strong style={{ color: 'var(--fos-navy)', fontSize: 14 }}>
-                                            {effectiveInst} {isAr ? 'قسط' : 'échéances'}
-                                        </strong>
+                                {resolvedKind === 'PRET' && (
+                                    <div className="pret-field">
+                                        <div className="pret-spread">
+                                            <label>{isAr ? 'عدد الأقساط' : 'Nombre d’échéances'}</label>
+                                            <strong style={{ color: 'var(--fos-navy)', fontSize: 14 }}>
+                                                {effectiveInst} {isAr ? 'قسط' : 'échéances'}
+                                            </strong>
+                                        </div>
+                                        <input
+                                            type="range"
+                                            min={minInst}
+                                            max={maxInst}
+                                            step={1}
+                                            value={effectiveInst}
+                                            onChange={(e) => setSimInstalments(Number(e.target.value))}
+                                        />
+                                        <div className="pret-spread" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                                            <span>{minInst}</span>
+                                            <span>
+                                                {matchingRepayment?.mode || 'PRIME'} ·{' '}
+                                                {matchingRepayment?.frequency === 'MONTHLY'
+                                                    ? isAr
+                                                        ? 'شهري'
+                                                        : 'Mensuel'
+                                                    : isAr
+                                                    ? 'كل شهرين'
+                                                    : 'Bimestriel'}
+                                            </span>
+                                            <span>{maxInst}</span>
+                                        </div>
                                     </div>
-                                    <input
-                                        type="range"
-                                        min={minInst}
-                                        max={maxInst}
-                                        step={1}
-                                        value={effectiveInst}
-                                        onChange={(e) => setSimInstalments(Number(e.target.value))}
-                                    />
-                                    <div className="pret-spread" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                                        <span>{minInst}</span>
-                                        <span>
-                                            {matchingRepayment?.mode || 'PRIME'} ·{' '}
-                                            {matchingRepayment?.frequency === 'MONTHLY'
-                                                ? isAr
-                                                    ? 'شهري'
-                                                    : 'Mensuel'
-                                                : isAr
-                                                ? 'كل شهرين'
-                                                : 'Bimestriel'}
-                                        </span>
-                                        <span>{maxInst}</span>
-                                    </div>
-                                </div>
+                                )}
                             </div>
 
                             <div className="pret-preview-kpis">
-                                <div>
-                                    <small>{isAr ? simulation.periodLabelAr : simulation.periodLabelFr}</small>
-                                    <strong>{formatDh(Math.round(simulation.instalmentAmount))}</strong>
-                                </div>
+                                {resolvedKind === 'PRET' ? (
+                                    <div>
+                                        <small>{isAr ? simulation.periodLabelAr : simulation.periodLabelFr}</small>
+                                        <strong>{formatDh(Math.round(simulation.instalmentAmount))}</strong>
+                                    </div>
+                                ) : (
+                                    <div>
+                                        <small>{isAr ? 'طبيعة الخدمة' : 'Remboursement'}</small>
+                                        <strong>{isAr ? 'منحة (بدون اقتطاع)' : 'Aucun (Don)'}</strong>
+                                    </div>
+                                )}
                                 <div>
                                     <small>{isAr ? 'المصاريف والتأمين' : 'Frais & assurance estimés'}</small>
                                     <strong>{formatDh(Math.round(simulation.totalCharges))}</strong>

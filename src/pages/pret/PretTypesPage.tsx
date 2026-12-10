@@ -144,7 +144,27 @@ const PretTypesPage: React.FC = () => {
                                             <span className="pret-code">{t.code}</span>
                                         </td>
                                         <td>
-                                            <strong>{t.label}</strong>
+                                            <strong>{t.label}</strong>{' '}
+                                            {(() => {
+                                                const nat = (t.templateConfig?.nature || 'PRET').toUpperCase();
+                                                return (
+                                                    <span
+                                                        className={`pret-badge ${
+                                                            nat === 'DON'
+                                                                ? 'success'
+                                                                : nat === 'PRET_DON'
+                                                                ? 'pink'
+                                                                : 'navy'
+                                                        }`}
+                                                    >
+                                                        {nat === 'DON'
+                                                            ? 'Don'
+                                                            : nat === 'PRET_DON'
+                                                            ? 'Prêt / Don'
+                                                            : 'Prêt'}
+                                                    </span>
+                                                );
+                                            })()}
                                             {t.labelAr && <span className="pret-sub">{t.labelAr}</span>}
                                             {t.description && <span className="pret-sub">{t.description}</span>}
                                         </td>
