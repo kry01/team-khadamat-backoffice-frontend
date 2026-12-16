@@ -433,8 +433,8 @@ const PretParametersPage: React.FC = () => {
                     {/* SECTION 1: ELIGIBILITY RULE TYPES <-> LINKED THRESHOLD VALUES */}
                     {section === 'rules' && (
                         <div className="pret-role-layout">
-                            <div className="pret-role-sidebar">
-                                <div className="pret-spread" style={{ marginBottom: 6 }}>
+                            <div className="pret-role-sidebar pret-role-sidebar--scroll">
+                                <div className="pret-spread pret-role-sidebar-head">
                                     <strong style={{ fontSize: 13.5, color: 'var(--fos-navy)' }}>
                                         Types de règle ({catalog.eligibilityRuleTypes.length})
                                     </strong>
@@ -445,28 +445,30 @@ const PretParametersPage: React.FC = () => {
                                     )}
                                 </div>
 
-                                {catalog.eligibilityRuleTypes.map((rt) => (
-                                    <button
-                                        key={rt.id}
-                                        type="button"
-                                        className={`pret-role-btn${selectedRule?.code === rt.code ? ' active' : ''}`}
-                                        onClick={() => setSelectedRuleCode(rt.code)}
-                                    >
-                                        <div className="pret-spread" style={{ alignItems: 'flex-start' }}>
-                                            <strong>{rt.label}</strong>
-                                            {!rt.active && <span className="pret-badge danger">Inactif</span>}
-                                        </div>
-                                        {rt.labelAr && (
-                                            <small dir="rtl" style={{ textAlign: 'right' }}>
-                                                {rt.labelAr}
+                                <div className="pret-role-sidebar-list">
+                                    {catalog.eligibilityRuleTypes.map((rt) => (
+                                        <button
+                                            key={rt.id}
+                                            type="button"
+                                            className={`pret-role-btn${selectedRule?.code === rt.code ? ' active' : ''}`}
+                                            onClick={() => setSelectedRuleCode(rt.code)}
+                                        >
+                                            <div className="pret-spread" style={{ alignItems: 'flex-start' }}>
+                                                <strong>{rt.label}</strong>
+                                                {!rt.active && <span className="pret-badge danger">Inactif</span>}
+                                            </div>
+                                            {rt.labelAr && (
+                                                <small dir="rtl" style={{ textAlign: 'right' }}>
+                                                    {rt.labelAr}
+                                                </small>
+                                            )}
+                                            <small>
+                                                {rt.linkedValues.length} valeur{rt.linkedValues.length > 1 ? 's' : ''} de
+                                                référence liée{rt.linkedValues.length > 1 ? 's' : ''}
                                             </small>
-                                        )}
-                                        <small>
-                                            {rt.linkedValues.length} valeur{rt.linkedValues.length > 1 ? 's' : ''} de
-                                            référence liée{rt.linkedValues.length > 1 ? 's' : ''}
-                                        </small>
-                                    </button>
-                                ))}
+                                        </button>
+                                    ))}
+                                </div>
                             </div>
 
                             <div className="pret-stack">

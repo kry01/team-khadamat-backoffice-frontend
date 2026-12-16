@@ -865,6 +865,50 @@
   gap: 8px;
 }
 
+.pret-role-sidebar--scroll {
+  position: sticky;
+  top: 84px;
+  max-height: calc(100vh - 250px);
+  min-height: 360px;
+  overflow: hidden;
+  gap: 10px;
+}
+
+.pret-role-sidebar-head {
+  flex-shrink: 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.pret-role-sidebar-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+.pret-role-sidebar-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.pret-role-sidebar-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pret-role-sidebar-list::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 999px;
+}
+
+.pret-role-sidebar-list::-webkit-scrollbar-thumb:hover {
+  background-color: #94a3b8;
+}
+
 .pret-role-btn {
   width: 100%;
   text-align: left;
@@ -1163,6 +1207,7 @@
 }
 
 .pret-filter-tab {
+  position: relative;
   border: 0;
   background: transparent;
   color: var(--muted);
@@ -1177,9 +1222,27 @@
   transition: background 0.15s, color 0.15s;
 }
 
-.pret-filter-tab:hover {
-  background: #f0f6f8;
+.pret-filter-tab::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 3px;
+  height: 2px;
+  background: var(--fos-navy);
+  border-radius: 999px;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.22s ease;
+}
+
+.pret-filter-tab:not(.active):hover {
+  background: transparent;
   color: var(--fos-navy);
+}
+
+.pret-filter-tab:not(.active):hover::after {
+  transform: scaleX(1);
 }
 
 .pret-filter-tab.active {
@@ -1386,6 +1449,7 @@
   .pret-bo-body { grid-template-columns: 1fr; }
   .pret-grid-2, .pret-config-layout, .pret-role-layout { grid-template-columns: 1fr; }
   .pret-config-menu { position: static; max-height: none; }
+  .pret-role-sidebar--scroll { position: static; max-height: 420px; min-height: 0; }
   .pret-formgrid { grid-template-columns: 1fr; }
   .pret-bo-main { padding: 18px 16px 36px; }
 }
