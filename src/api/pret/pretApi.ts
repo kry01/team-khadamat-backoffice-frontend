@@ -1,9 +1,12 @@
 import apiClient from '../api';
 import type {
+    BoDemandeDetail,
+    BoDemandeListItem,
     CreatePretRolePayload,
     CreatePretUserPayload,
     CreatePretVersionPayload,
     DuplicatePretTypePayload,
+    ExecuteTransitionPayload,
     PretAdherentItem,
     PretMyAccess,
     PretPermissionItem,
@@ -137,4 +140,29 @@ export const pretReferentielApi = {
     update: (id: number, payload: UpdatePretReferentielPayload) =>
         apiClient.put<PretReferentielItem>(`/pret/backoffice/referentiels/${id}`, payload).then((r) => r.data),
     delete: (id: number) => apiClient.delete(`/pret/backoffice/referentiels/${id}`),
+};
+
+export const pretDemandeApi = {
+    list: (q = '', status = 'all') =>
+        apiClient
+            .get<BoDemandeListItem[]>('/pret/backoffice/demandes', { params: { q, status } })
+            .then((r) => r.data),
+    getById: (id: number) =>
+        apiClient.get<BoDemandeDetail>(`/pret/backoffice/demandes/${id}`).then((r) => r.data),
+    executeTransition: (id: number, payload: ExecuteTransitionPayload) =>
+        apiClient
+            .post<BoDemandeDetail>(`/pret/backoffice/demandes/${id}/transition`, payload)
+            .then((r) => r.data),
+    downloadFile: async (fileId: number, fileName?: string) => {
+        const res = await apiClient.get(`/pret/backoffice/demandes/files/${fileId}`, { responseType: 'blob' });
+        const url = window.URL.createObjectURL(res.data);
+        const a = document.createElement('a');
+        a.href = url;
+        a.target = '_blank';
+        a.download = fileName || `document_${fileId}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => window.URL.revokeObjectURL(url), 1500);
+    },
 };

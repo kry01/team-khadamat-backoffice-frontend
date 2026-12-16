@@ -11,6 +11,7 @@ import FaqEntriesPage from './pages/chatbot/FaqEntriesPage'
 import PretLayout from './pages/pret/PretLayout'
 import PretDashboardPage from './pages/pret/PretDashboardPage'
 import PretRequestsPage from './pages/pret/PretRequestsPage'
+import PretRequestDetailPage from './pages/pret/PretRequestDetailPage'
 import PretTypesPage from './pages/pret/PretTypesPage'
 import PretTypeEditorPage from './pages/pret/PretTypeEditorPage'
 import PretPrestationsPage from './pages/pret/PretPrestationsPage'
@@ -105,6 +106,7 @@ function App() {
                     >
                         <Route index element={<PretDashboardPage />} />
                         <Route path="demandes" element={<PretPermissionGuard permission="requests:read"><PretRequestsPage /></PretPermissionGuard>} />
+                        <Route path="demandes/:id" element={<PretPermissionGuard permission="requests:read"><PretRequestDetailPage /></PretPermissionGuard>} />
                         <Route path="types" element={<PretPermissionGuard permission="configuration:read"><PretTypesPage /></PretPermissionGuard>} />
                         <Route path="types/:id" element={<PretPermissionGuard permission="configuration:read"><PretTypeEditorPage /></PretPermissionGuard>} />
                         <Route path="prestations" element={<PretPermissionGuard permission="configuration:read"><PretPrestationsPage /></PretPermissionGuard>} />

@@ -308,12 +308,6 @@ const PretPrestationEditorPage: React.FC = () => {
                             Clôturer la campagne
                         </button>
                     )}
-                    {canWrite && (
-                        <button type="button" className="pret-btn" disabled={saving} onClick={handleSaveAll}>
-                            <PretIcon name="check" size={15} />{' '}
-                            {saving ? 'Enregistrement…' : 'Enregistrer tout le paramétrage'}
-                        </button>
-                    )}
                 </div>
             </div>
 
@@ -337,6 +331,26 @@ const PretPrestationEditorPage: React.FC = () => {
                 canWrite={canWrite}
                 activeTab={activeTab}
                 onTabChange={setActiveTab}
+                tabFooter={
+                    canWrite ? (
+                        <>
+                            <span className="pret-sub">
+                                {dirty
+                                    ? 'Modifications non enregistrées dans cette section.'
+                                    : 'Toutes les modifications sont enregistrées.'}
+                            </span>
+                            <button
+                                type="button"
+                                className="pret-btn"
+                                disabled={saving}
+                                onClick={handleSaveAll}
+                            >
+                                <PretIcon name="check" size={15} />{' '}
+                                {saving ? 'Enregistrement…' : 'Enregistrer'}
+                            </button>
+                        </>
+                    ) : undefined
+                }
             />
 
             <PretMemberPreviewModal

@@ -1,9 +1,4 @@
 export interface Adherent {
-    echelle: string;
-    sexe: string;
-    region: string;
-    type?: string;
-    date_naissance?: any;
     id?: number;
     matricule?: number;
     nom_adherent?: string;
@@ -14,12 +9,42 @@ export interface Adherent {
     email?: string;
     rib?: string;
     adresse?: string;
+    service?: string;
+    date_naissance?: any;
     date_entree?: Date;
     direction?: string;
-    situationAdherent?: SituationAdherent;
     position?: PositionAdherent;
-    situation_famille?:string;
-    genre?:string
+    situation_famille?: string;
+    genre?: string;
+    adroitAaccesAprestation?: boolean;
+    date_adhesion?: string;
+    echelle?: string;
+    echelon?: string;
+    numadh?: number;
+    pension?: string;
+    imputation?: string;
+    nom_ar?: string;
+    prenom_ar?: string;
+    date_recrutement?: string;
+    date_integration?: string;
+    type_recrutement?: string;
+    date_retraite?: string;
+    date_deces?: string;
+    code_grade?: string;
+    statut_rib?: string;
+    date_finadhesion?: string;
+    code_residence?: string;
+    date_position_admin?: string;
+    code_position_stat?: string;
+    date_position_stat?: string;
+    date_heure_saisie?: string;
+    code_lt?: string;
+    carte?: string;
+    ordre?: string;
+    nom_poste?: string;
+    ip_poste?: string;
+    categorie_position?: string;
+    fonction?: string;
 }
 
 export interface SituationAdherent {
@@ -31,6 +56,10 @@ export interface SituationAdherent {
     impayesPretSurSalaire?: number;
     releve?: number;
     resteKaria?: number;
+    beneficiairePrestationLogement?: boolean;
+    beneficiairePretLogement?: boolean;
+    beneficiaireProjetLogement?: boolean;
+    beneficiaireRistourne?: boolean;
 }
 
 export interface PositionAdherent {
@@ -40,4 +69,6 @@ export interface PositionAdherent {
     droit?: boolean;
     droitAdhesion?: boolean;
     positionsap?: string;
+    prcteprime?: boolean;
+    typeDetail?: string;
 }
