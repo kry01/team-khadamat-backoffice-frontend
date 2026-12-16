@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { extractPretError, pretTypeApi } from '../../api/pret/pretApi';
-import { PretArabicInput } from '../../components/pret/PretArabicInput';
+import { PretArabicInput, PretArabicTextArea } from '../../components/pret/PretArabicInput';
+import { PretCollapsibleSection } from '../../components/pret/PretCollapsibleSection';
 import { PretConfirmDialog } from '../../components/pret/PretConfirmDialog';
 import { PretIcon } from '../../components/pret/PretIcon';
 import { PretMemberPreviewModal } from '../../components/pret/PretMemberPreviewModal';
@@ -355,50 +356,16 @@ const PretTypeEditorPage: React.FC = () => {
                                     <PretIcon name="restore" size={15} /> Restaurer ce type
                                 </button>
                             ) : !hasLinked ? (
-                                /* CAS 1 : Aucune prestation liée -> Sauvegarde directe (+ Archiver) */
-                                <>
-                                    <button
-                                        type="button"
-                                        className="pret-btn secondary"
-                                        disabled={saving}
-                                        onClick={() => setArchiveConfirmOpen(true)}
-                                    >
-                                        <PretIcon name="archive" size={15} /> Archiver
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="pret-btn"
-                                        disabled={saving}
-                                        onClick={handleSaveUnlinked}
-                                    >
-                                        <PretIcon name="check" size={15} />{' '}
-                                        {saving ? 'Sauvegarde…' : 'Sauvegarder'}
-                                    </button>
-                                </>
-                            ) : (
-                                /* CAS 2 : Déjà lié à des prestations -> 2 options explicites avec confirmation */
-                                <>
-                                    <button
-                                        type="button"
-                                        className="pret-btn secondary"
-                                        disabled={saving}
-                                        onClick={openDuplicateModal}
-                                    >
-                                        <PretIcon name="copy" size={15} /> Dupliquer et enregistrer
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="pret-btn"
-                                        disabled={saving}
-                                        onClick={() => {
-                                            if (validateMeta()) setApplyConfirmOpen(true);
-                                        }}
-                                    >
-                                        <PretIcon name="check" size={15} /> Enregistrer et appliquer sur les anciennes
-                                        prestations
-                                    </button>
-                                </>
-                            )}
+                                /* CAS 1 : Aucune prestation liée -> Archiver dans la bannière (Enregistrer en bas de chaque onglet) */
+                                <button
+                                    type="button"
+                                    className="pret-btn secondary"
+                                    disabled={saving}
+                                    onClick={() => setArchiveConfirmOpen(true)}
+                                >
+                                    <PretIcon name="archive" size={15} /> Archiver
+                                </button>
+                            ) : null}
                         </>
                     )}
                 </div>
@@ -438,80 +405,139 @@ const PretTypeEditorPage: React.FC = () => {
                 canWrite={canEdit}
                 activeTab={activeTab}
                 onTabChange={setActiveTab}
+                tabFooter={
+                    canEdit ? (
+                        <>
+                            <span className="pret-sub">
+                                {dirty
+                                    ? 'Modifications non enregistrées dans cette section.'
+                                    : 'Toutes les modifications sont enregistrées.'}
+                            </span>
+                            <div className="pret-actions">
+                                {!hasLinked ? (
+                                    <button
+                                        type="button"
+                                        className="pret-btn"
+                                        disabled={saving}
+                                        onClick={handleSaveUnlinked}
+                                    >
+                                        <PretIcon name="check" size={15} />{' '}
+                                        {saving ? 'Enregistrement…' : 'Enregistrer'}
+                                    </button>
+                                ) : (
+                                    <>
+                                        <button
+                                            type="button"
+                                            className="pret-btn secondary"
+                                            disabled={saving}
+                                            onClick={openDuplicateModal}
+                                        >
+                                            <PretIcon name="copy" size={15} /> Dupliquer et enregistrer
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="pret-btn"
+                                            disabled={saving}
+                                            onClick={() => {
+                                                if (validateMeta()) setApplyConfirmOpen(true);
+                                            }}
+                                        >
+                                            <PretIcon name="check" size={15} /> Enregistrer et appliquer sur les
+                                            anciennes prestations
+                                        </button>
+                                    </>
+                                )}
+                            </div>
+                        </>
+                    ) : undefined
+                }
                 extraGeneralSection={
-                    <div style={{ marginBottom: 22 }}>
-                        <div className="pret-panel-head">
-                            <h3 className="pret-panel-title">Identité du type de prestation</h3>
-                        </div>
-                        <div className="pret-formgrid">
-                            <div className="pret-field">
-                                <label>Code unique *</label>
-                                <input
-                                    value={meta.code}
-                                    disabled={!canEdit}
-                                    maxLength={40}
-                                    onChange={(e) => {
-                                        setMeta({ ...meta, code: e.target.value.toUpperCase() });
-                                        setDirty(true);
-                                    }}
-                                />
+                    <div style={{ marginBottom: 20 }}>
+                        <PretCollapsibleSection
+                            title="Identité du type de prestation"
+                            subtitle={meta.label ? `${meta.label} (${meta.code})` : undefined}
+                        >
+                            <div className="pret-formgrid">
+                                <div className="pret-field">
+                                    <label>Code unique *</label>
+                                    <input
+                                        value={meta.code}
+                                        disabled={!canEdit}
+                                        maxLength={40}
+                                        onChange={(e) => {
+                                            setMeta({ ...meta, code: e.target.value.toUpperCase() });
+                                            setDirty(true);
+                                        }}
+                                    />
+                                </div>
+                                <div className="pret-field">
+                                    <label>Icône</label>
+                                    <select
+                                        value={meta.icon}
+                                        disabled={!canEdit}
+                                        onChange={(e) => {
+                                            setMeta({ ...meta, icon: e.target.value });
+                                            setDirty(true);
+                                        }}
+                                    >
+                                        {ICON_OPTIONS.map((opt) => (
+                                            <option key={opt.value} value={opt.value}>
+                                                {opt.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div className="pret-field">
+                                    <label>Intitulé du type (FR) *</label>
+                                    <input
+                                        value={meta.label}
+                                        disabled={!canEdit}
+                                        maxLength={160}
+                                        placeholder="ex: Prêt sans validation DAF"
+                                        onChange={(e) => {
+                                            setMeta({ ...meta, label: e.target.value });
+                                            setDirty(true);
+                                        }}
+                                    />
+                                </div>
+                                <div className="pret-field">
+                                    <label>Intitulé du type (AR)</label>
+                                    <PretArabicInput
+                                        value={meta.labelAr}
+                                        disabled={!canEdit}
+                                        maxLength={160}
+                                        onChange={(v) => {
+                                            setMeta({ ...meta, labelAr: v });
+                                            setDirty(true);
+                                        }}
+                                    />
+                                </div>
+                                <div className="pret-field">
+                                    <label>Description détaillée (FR)</label>
+                                    <textarea
+                                        value={config.description || ''}
+                                        disabled={!canEdit}
+                                        onChange={(e) => {
+                                            const val = e.target.value;
+                                            setConfig({ ...config, description: val });
+                                            setMeta({ ...meta, description: val });
+                                            setDirty(true);
+                                        }}
+                                    />
+                                </div>
+                                <div className="pret-field">
+                                    <label>Description détaillée (AR)</label>
+                                    <PretArabicTextArea
+                                        value={config.descriptionAr || ''}
+                                        disabled={!canEdit}
+                                        onChange={(v) => {
+                                            setConfig({ ...config, descriptionAr: v });
+                                            setDirty(true);
+                                        }}
+                                    />
+                                </div>
                             </div>
-                            <div className="pret-field">
-                                <label>Icône</label>
-                                <select
-                                    value={meta.icon}
-                                    disabled={!canEdit}
-                                    onChange={(e) => {
-                                        setMeta({ ...meta, icon: e.target.value });
-                                        setDirty(true);
-                                    }}
-                                >
-                                    {ICON_OPTIONS.map((opt) => (
-                                        <option key={opt.value} value={opt.value}>
-                                            {opt.label}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div className="pret-field">
-                                <label>Intitulé du type (FR) *</label>
-                                <input
-                                    value={meta.label}
-                                    disabled={!canEdit}
-                                    maxLength={160}
-                                    placeholder="ex: Prêt sans validation DAF"
-                                    onChange={(e) => {
-                                        setMeta({ ...meta, label: e.target.value });
-                                        setDirty(true);
-                                    }}
-                                />
-                            </div>
-                            <div className="pret-field">
-                                <label>Intitulé du type (AR)</label>
-                                <PretArabicInput
-                                    value={meta.labelAr}
-                                    disabled={!canEdit}
-                                    maxLength={160}
-                                    onChange={(v) => {
-                                        setMeta({ ...meta, labelAr: v });
-                                        setDirty(true);
-                                    }}
-                                />
-                            </div>
-                            <div className="pret-field full">
-                                <label>Description courte du type</label>
-                                <textarea
-                                    value={meta.description}
-                                    disabled={!canEdit}
-                                    maxLength={500}
-                                    placeholder="Décrivez le rôle de ce modèle de prestation (ex: circuit simplifié sans étape DAF)…"
-                                    onChange={(e) => {
-                                        setMeta({ ...meta, description: e.target.value });
-                                        setDirty(true);
-                                    }}
-                                />
-                            </div>
-                        </div>
+                        </PretCollapsibleSection>
                         <div className="pret-divider" />
                     </div>
                 }

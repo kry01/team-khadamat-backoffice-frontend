@@ -180,6 +180,8 @@ export interface PretParametricConfig {
     placesPret?: number | null;
     placesDon?: number | null;
     processingMode?: 'MANUAL' | 'AUTOMATIC' | string;
+    sharedQuota?: boolean;
+    quotaMode?: 'BUDGET' | 'PLACES' | string;
 }
 
 // ===== TYPES DE PRESTATION (MODÈLES CONFIGURABLES) =====
@@ -481,4 +483,156 @@ export interface UpdatePretReferentielPayload {
     labelAr?: string;
     displayOrder?: number;
     active?: boolean;
+}
+
+// ===== DEMANDES DE PRÊT & DON (TRAITEMENT BACK-OFFICE) =====
+
+export interface BoDemandeListItem {
+    id: number;
+    dossierNumber: string;
+    versionId: number;
+    prestationCode?: string | null;
+    prestationLabel: string;
+    campaignTitle?: string | null;
+    nature: string;
+    memberId: number;
+    memberMatricule?: number | null;
+    memberName: string;
+    memberGrade?: string | null;
+    requestedAmount?: number | null;
+    instalments?: number | null;
+    instalmentAmount?: number | null;
+    netDisbursed?: number | null;
+    statusCode: string;
+    backofficeLabel: string;
+    frontofficeLabel: string;
+    responsibleRole: string;
+    badgeKind: string;
+    finalState: boolean;
+    submittedDate?: string | null;
+    updatedAtUtc?: string | null;
+}
+
+export interface BoAvailableTransition {
+    actionCode: string;
+    actionLabel: string;
+    targetStateCode: string;
+    targetBackofficeLabel: string;
+    requiredPermission?: string | null;
+    requiresReason: boolean;
+    requiresComment: boolean;
+    allowedForCurrentUser: boolean;
+}
+
+export interface BoWorkflowStage {
+    code: string;
+    backofficeLabel: string;
+    responsibleRole: string;
+    stepOrder: number;
+    condition: string;
+    badgeKind: string;
+    initialState: boolean;
+    finalState: boolean;
+    progressState: 'DONE' | 'CURRENT' | 'UPCOMING' | string;
+}
+
+export interface BoDemandeDocument {
+    demandeDocumentId: number;
+    requiredDocumentId: number;
+    nature: string;
+    mandatory: boolean;
+    latestFileId?: number | null;
+    latestFileName?: string | null;
+    latestVersionNumber?: number | null;
+    latestStatus?: string | null;
+    uploadedAtUtc?: string | null;
+}
+
+export interface BoDemandeHistory {
+    id: number;
+    previousStatus?: string | null;
+    newStatus: string;
+    backofficeLabel: string;
+    actorName?: string | null;
+    actorRole?: string | null;
+    comment?: string | null;
+    actionAtUtc: string;
+}
+
+export interface BoDemandeRuleEval {
+    id: number;
+    ruleId: number;
+    ruleLabel: string;
+    result: string;
+    examinedValue?: string | null;
+    comment?: string | null;
+}
+
+export interface BoDemandeConsent {
+    id: number;
+    consentType: string;
+    accepted: boolean;
+    consentText: string;
+    acceptedAtUtc: string;
+}
+
+export interface BoScheduleLine {
+    number: number;
+    dueDate: string;
+    amount: number;
+    principal: number;
+    charges: number;
+    status: string;
+}
+
+export interface BoContract {
+    id: number;
+    contractNumber: string;
+    grantedAmount: number;
+    instalments: number;
+    rate: number;
+    fees: number;
+    insurance: number;
+    contribution: number;
+    effectiveDate: string;
+    status: string;
+    schedule: BoScheduleLine[];
+}
+
+export interface BoDemandeDetail {
+    summary: BoDemandeListItem;
+    memberEmail?: string | null;
+    memberGsm?: string | null;
+    memberCin?: string | null;
+    memberDirection?: string | null;
+    memberPopulation: string;
+    ribSnapshot?: string | null;
+    gradeSnapshot?: number | null;
+    repaymentMode?: string | null;
+    purpose?: string | null;
+    notarySurname?: string | null;
+    notaryGivenName?: string | null;
+    notaryEmail?: string | null;
+    notaryPhone?: string | null;
+    notaryAddress?: string | null;
+    notaryRib?: string | null;
+    processingFee?: number | null;
+    insuranceAmount?: number | null;
+    startDate?: string | null;
+    endDate?: string | null;
+    lastMessage?: string | null;
+    customParameters: Record<string, string>;
+    documents: BoDemandeDocument[];
+    consents: BoDemandeConsent[];
+    ruleEvaluations: BoDemandeRuleEval[];
+    history: BoDemandeHistory[];
+    availableTransitions: BoAvailableTransition[];
+    workflowStages: BoWorkflowStage[];
+    contract?: BoContract | null;
+}
+
+export interface ExecuteTransitionPayload {
+    actionCode: string;
+    reasonCode?: string;
+    comment?: string;
 }
