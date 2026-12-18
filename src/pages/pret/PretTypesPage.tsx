@@ -98,11 +98,12 @@ const PretTypesPage: React.FC = () => {
         <div className="pret-stack">
             <div className="pret-heading">
                 <div>
-                    <h2>Types de prestation</h2>
+                    <h2>Types de prestation (Modèles)</h2>
                     <p>
-                        Créez et configurez ici des modèles complets (montants, frais, règles d’éligibilité, pièces,
-                        parcours adhérent et workflow). Chaque nouvelle prestation créée à partir d’un type héritera
-                        automatiquement de toute sa configuration.
+                        Créez et configurez ici des modèles réutilisables (montants, frais, règles d’éligibilité,
+                        pièces, parcours adhérent et workflow). Lors de la création d’une prestation, la configuration
+                        est copiée une seule fois : toute modification ultérieure ici n’affecte jamais les prestations
+                        déjà créées.
                     </p>
                 </div>
                 {canWrite && (
@@ -118,16 +119,15 @@ const PretTypesPage: React.FC = () => {
                         <thead>
                             <tr>
                                 <th>Code</th>
-                                <th>Intitulé & Description</th>
+                                <th>Intitulé &amp; Description</th>
                                 <th>Configuration du modèle</th>
-                                <th>Prestations liées</th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
                         <tbody>
                             {types.length === 0 ? (
                                 <tr>
-                                    <td colSpan={5}>
+                                    <td colSpan={4}>
                                         <div className="pret-empty">
                                             <strong>
                                                 {loading ? 'Chargement des types…' : 'Aucun type de prestation créé'}
@@ -188,39 +188,19 @@ const PretTypesPage: React.FC = () => {
                                             </div>
                                         </td>
                                         <td>
-                                            {t.linkedPrestationsCount > 0 ? (
-                                                <div>
-                                                    <span className="pret-badge warning">
-                                                        {t.linkedPrestationsCount} prestation
-                                                        {t.linkedPrestationsCount > 1 ? 's' : ''}
-                                                    </span>
-                                                    <span className="pret-sub">
-                                                        {t.linkedPrestations.map((p) => p.label).join(', ')}
-                                                    </span>
-                                                </div>
-                                            ) : (
-                                                <span className="pret-badge success">Aucune</span>
-                                            )}
-                                        </td>
-                                        <td>
                                             <div className="pret-actions">
                                                 <button
                                                     type="button"
                                                     className="pret-btn small navy"
                                                     onClick={() => navigate(`/backoffice/pret/types/${t.id}`)}
                                                 >
-                                                    <PretIcon name="settings" size={13} /> Configurer
+                                                    <PretIcon name="edit" size={13} /> Modifier
                                                 </button>
                                                 {canWrite && (
                                                     <button
                                                         type="button"
                                                         className="pret-btn small ghost"
-                                                        disabled={t.linkedPrestationsCount > 0}
-                                                        title={
-                                                            t.linkedPrestationsCount > 0
-                                                                ? 'Impossible de supprimer un type lié à des prestations'
-                                                                : 'Supprimer ce type'
-                                                        }
+                                                        title="Supprimer ce modèle"
                                                         onClick={() => setDeleteTarget(t)}
                                                     >
                                                         <PretIcon name="trash" size={13} /> Supprimer

@@ -184,13 +184,7 @@ export interface PretParametricConfig {
     quotaMode?: 'BUDGET' | 'PLACES' | string;
 }
 
-// ===== TYPES DE PRESTATION (MODÈLES CONFIGURABLES) =====
-
-export interface PretLinkedPrestationBrief {
-    id: number;
-    code: string;
-    label: string;
-}
+// ===== TYPES DE PRESTATION (MODÈLES / TEMPLATES INDÉPENDANTS) =====
 
 export interface PretTypePrestation {
     id: number;
@@ -199,11 +193,6 @@ export interface PretTypePrestation {
     labelAr?: string | null;
     description?: string | null;
     icon: string;
-    archived: boolean;
-    archivedAtUtc?: string | null;
-    previouslyUsed: boolean;
-    linkedPrestationsCount: number;
-    linkedPrestations: PretLinkedPrestationBrief[];
     frontStepsCount: number;
     workflowStepsCount: number;
     customParamsCount: number;
@@ -220,16 +209,7 @@ export interface SavePretTypePayload {
     templateConfig?: PretParametricConfig | null;
 }
 
-export interface DuplicatePretTypePayload {
-    code: string;
-    label: string;
-    labelAr?: string;
-    description?: string;
-    icon: string;
-    templateConfig?: PretParametricConfig | null;
-}
-
-// ===== PRESTATIONS & VERSIONS =====
+// ===== PRESTATIONS & VERSIONS (ISOLÉES DES MODÈLES) =====
 
 export interface PretVersionSummary {
     id: number;
@@ -251,9 +231,7 @@ export interface PretVersionSummary {
 export interface PretPrestationItem {
     id: number;
     version: number;
-    typeId: number;
-    typeCode: string;
-    typeLabel: string;
+    templateLabel: string;
     code: string;
     label: string;
     labelAr?: string | null;
@@ -269,11 +247,10 @@ export interface PretPrestationItem {
     active: boolean;
     createdAtUtc?: string | null;
     versions: PretVersionSummary[];
-    autoArchivedTypeLabel?: string | null;
 }
 
 export interface SavePretPrestationPayload {
-    typeId: number;
+    templateTypeId?: number | null;
     code: string;
     label: string;
     labelAr?: string;
@@ -287,7 +264,6 @@ export interface SavePretPrestationPayload {
     badgeAr?: string;
     displayOrder: number;
     active: boolean;
-    applyNewTypeConfig?: boolean;
 }
 
 export interface CreatePretVersionPayload {
@@ -295,15 +271,14 @@ export interface CreatePretVersionPayload {
     campaignTitle: string;
     campaignTitleAr?: string;
     cloneFromVersionId?: number | null;
+    templateTypeId?: number | null;
 }
 
 export interface PretVersionDetail {
     prestationId: number;
     versionId: number;
     versionLock: number;
-    typeId: number;
-    typeCode: string;
-    typeLabel: string;
+    templateLabel: string;
     code: string;
     label: string;
     labelAr?: string | null;

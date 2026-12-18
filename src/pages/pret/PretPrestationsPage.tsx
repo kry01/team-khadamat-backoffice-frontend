@@ -15,7 +15,7 @@ import type {
 } from '../../model/pret/pretTypes';
 
 const EMPTY_FORM: SavePretPrestationPayload = {
-    typeId: 0,
+    templateTypeId: null,
     code: '',
     label: '',
     labelAr: '',
@@ -29,7 +29,6 @@ const EMPTY_FORM: SavePretPrestationPayload = {
     badgeAr: 'نسبة 0% · 2026',
     displayOrder: 1,
     active: true,
-    applyNewTypeConfig: false,
 };
 
 const PretPrestationsPage: React.FC = () => {
@@ -46,7 +45,6 @@ const PretPrestationsPage: React.FC = () => {
     const [modalOpen, setModalOpen] = useState(false);
     const [editing, setEditing] = useState<PretPrestationItem | null>(null);
     const [form, setForm] = useState<SavePretPrestationPayload>(EMPTY_FORM);
-    const [typeChangeConfirmOpen, setTypeChangeConfirmOpen] = useState(false);
 
     // + Version modal
     const [versionModalTarget, setVersionModalTarget] = useState<PretPrestationItem | null>(null);
@@ -75,26 +73,15 @@ const PretPrestationsPage: React.FC = () => {
         load();
     }, [load]);
 
-    const activeTypes = types.filter((t) => !t.archived);
-
     const openCreate = () => {
-        if (activeTypes.length === 0) {
-            toast.warning(
-                'Aucun type de prestation actif',
-                'Créez ou restaurez d’abord au moins un type de prestation dans « Types de prestation ».'
-            );
-            navigate('/backoffice/pret/types');
-            return;
-        }
-        const firstType = activeTypes[0];
+        const firstType = types[0] || null;
         setEditing(null);
         setForm({
             ...EMPTY_FORM,
-            typeId: firstType.id,
-            icon: firstType.icon || 'wallet',
-            description: firstType.description || '',
+            templateTypeId: firstType ? firstType.id : null,
+            icon: firstType?.icon || 'wallet',
+            description: firstType?.description || '',
             displayOrder: prestations.length + 1,
-            applyNewTypeConfig: false,
         });
         setModalOpen(true);
     };
@@ -102,7 +89,7 @@ const PretPrestationsPage: React.FC = () => {
     const openEdit = (item: PretPrestationItem) => {
         setEditing(item);
         setForm({
-            typeId: item.typeId,
+            templateTypeId: null,
             code: item.code,
             label: item.label,
             labelAr: item.labelAr || '',
@@ -116,7 +103,6 @@ const PretPrestationsPage: React.FC = () => {
             badgeAr: item.badgeAr || '',
             displayOrder: item.displayOrder ?? 1,
             active: item.active,
-            applyNewTypeConfig: false,
         });
         setModalOpen(true);
     };
@@ -131,28 +117,22 @@ const PretPrestationsPage: React.FC = () => {
         setVerCloneId(item.versions[0] ? String(item.versions[0].id) : '');
     };
 
-    const executeSavePrestation = async () => {
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
         if (saving) return;
         setSaving(true);
         try {
             if (editing) {
                 const updated = await pretPrestationApi.update(editing.id, form);
                 toast.success('Prestation mise à jour', `« ${updated.label} » a été enregistrée.`);
-                if (updated.autoArchivedTypeLabel) {
-                    toast.info(
-                        'Ancien type archivé automatiquement',
-                        `Le type « ${updated.autoArchivedTypeLabel} » n’a plus aucune prestation rattachée et a été archivé.`
-                    );
-                }
-                setTypeChangeConfirmOpen(false);
                 setModalOpen(false);
                 await load();
             } else {
                 const created = await pretPrestationApi.create(form);
                 const firstVer = created.versions[0];
                 toast.success(
-                    'Prestation créée avec héritage',
-                    `« ${created.label} » a hérité toute la configuration de « ${created.typeLabel} ». Vous pouvez maintenant la personnaliser librement.`
+                    'Prestation créée',
+                    `« ${created.label} » a été initialisée depuis le modèle « ${created.templateLabel} ». Elle est totalement indépendante du modèle.`
                 );
                 setModalOpen(false);
                 if (firstVer) {
@@ -166,16 +146,6 @@ const PretPrestationsPage: React.FC = () => {
         } finally {
             setSaving(false);
         }
-    };
-
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (saving) return;
-        if (editing && form.typeId !== editing.typeId) {
-            setTypeChangeConfirmOpen(true);
-            return;
-        }
-        await executeSavePrestation();
     };
 
     const handleCreateVersion = async (e: React.FormEvent) => {
@@ -235,29 +205,21 @@ const PretPrestationsPage: React.FC = () => {
         }
     };
 
-    const selectedType = types.find((t) => t.id === form.typeId) || null;
-    const oldType = editing ? types.find((t) => t.id === editing.typeId) || null : null;
-    const isChangingType = Boolean(editing && form.typeId !== editing.typeId);
-    const willAutoArchiveOldType = Boolean(isChangingType && oldType && oldType.linkedPrestationsCount === 1);
-
-    // Dropdown choices: active types only (plus current editing type if somehow archived)
-    const selectableTypes = editing
-        ? types.filter((t) => !t.archived || t.id === editing.typeId)
-        : activeTypes;
+    const selectedType = types.find((t) => t.id === form.templateTypeId) || null;
 
     return (
         <div className="pret-stack">
             <div className="pret-heading">
                 <div>
-                    <h2>Prestations Prêt & versions</h2>
+                    <h2>Prestations Prêt &amp; versions</h2>
                     <p>
-                        Choisissez un type de prestation lors de la création pour hériter automatiquement de toute sa
-                        configuration, puis cliquez sur une version pour personnaliser ses paramètres librement.
+                        Choisissez un modèle (type template) lors de la création pour pré-remplir la configuration
+                        initiale. Une fois créée, chaque prestation est totalement indépendante des modèles.
                     </p>
                 </div>
                 <div className="pret-actions">
                     <Link to="/backoffice/pret/types" className="pret-btn secondary">
-                        <PretIcon name="tag" size={15} /> Types actifs ({activeTypes.length})
+                        <PretIcon name="tag" size={15} /> Modèles ({types.length})
                     </Link>
                     {canWrite && (
                         <button type="button" className="pret-btn" onClick={openCreate}>
@@ -267,20 +229,13 @@ const PretPrestationsPage: React.FC = () => {
                 </div>
             </div>
 
-            {activeTypes.length === 0 && !loading && (
-                <div className="pret-note warning">
-                    Aucun type de prestation actif n’est disponible. Créez ou restaurez un type dans{' '}
-                    <Link to="/backoffice/pret/types">Types de prestation</Link>.
-                </div>
-            )}
-
             <div className="pret-table-wrap">
                 <div className="pret-table-scroll">
                     <table className="pret-table">
                         <thead>
                             <tr>
-                                <th>Code & Intitulé</th>
-                                <th>Type rattaché</th>
+                                <th>Code &amp; Intitulé</th>
+                                <th>Type template</th>
                                 <th>Versions (cliquer pour paramétrer)</th>
                                 <th>Visibilité</th>
                                 <th>Actions</th>
@@ -330,12 +285,7 @@ const PretPrestationsPage: React.FC = () => {
                                             {p.tagline && <span className="pret-sub">{p.tagline}</span>}
                                         </td>
                                         <td>
-                                            <Link
-                                                to={`/backoffice/pret/types/${p.typeId}`}
-                                                style={{ textDecoration: 'none' }}
-                                            >
-                                                <span className="pret-badge">{p.typeLabel}</span>
-                                            </Link>
+                                            <span className="pret-badge">{p.templateLabel || 'Personnalisé'}</span>
                                         </td>
                                         <td>
                                             {p.versions.length > 0 ? (
@@ -402,7 +352,7 @@ const PretPrestationsPage: React.FC = () => {
                                                         <button
                                                             type="button"
                                                             className="pret-btn small secondary"
-                                                            title="Modifier les informations ou changer de type"
+                                                            title="Modifier les informations de la prestation"
                                                             onClick={() => openEdit(p)}
                                                         >
                                                             <PretIcon name="edit" size={13} />
@@ -439,8 +389,8 @@ const PretPrestationsPage: React.FC = () => {
                 title={editing ? `Modifier — ${editing.label}` : 'Créer une nouvelle prestation paramétrable'}
                 subtitle={
                     editing
-                        ? 'Modifiez les informations générales ou réaffectez cette prestation à un autre type.'
-                        : 'Sélectionnez le type de prestation : toute sa configuration sera automatiquement héritée dans la version initiale.'
+                        ? 'Modifiez les informations générales de cette prestation.'
+                        : 'Sélectionnez un modèle (type template) : sa configuration sera copiée une seule fois dans la version initiale, sans lien ultérieur.'
                 }
                 size="lg"
                 onClose={() => !saving && setModalOpen(false)}
@@ -467,29 +417,30 @@ const PretPrestationsPage: React.FC = () => {
             >
                 <form id="pret-prestation-form" onSubmit={handleSubmit} className="pret-stack">
                     <div className="pret-formgrid">
-                        <div className="pret-field">
-                            <label>Type de prestation *</label>
-                            <select
-                                value={form.typeId}
-                                onChange={(e) => {
-                                    const nextId = Number(e.target.value);
-                                    const picked = types.find((t) => t.id === nextId);
-                                    setForm({
-                                        ...form,
-                                        typeId: nextId,
-                                        icon: !editing && picked?.icon ? picked.icon : form.icon,
-                                        applyNewTypeConfig: false,
-                                    });
-                                }}
-                                required
-                            >
-                                {selectableTypes.map((t) => (
-                                    <option key={t.id} value={t.id}>
-                                        {t.label} ({t.code})
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
+                        {!editing && (
+                            <div className="pret-field">
+                                <label>Type template (modèle de départ)</label>
+                                <select
+                                    value={form.templateTypeId ?? ''}
+                                    onChange={(e) => {
+                                        const nextId = e.target.value ? Number(e.target.value) : null;
+                                        const picked = types.find((t) => t.id === nextId);
+                                        setForm({
+                                            ...form,
+                                            templateTypeId: nextId,
+                                            icon: picked?.icon ? picked.icon : form.icon,
+                                        });
+                                    }}
+                                >
+                                    <option value="">— Sans modèle (configuration vierge) —</option>
+                                    {types.map((t) => (
+                                        <option key={t.id} value={t.id}>
+                                            {t.label} ({t.code})
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
                         <div className="pret-field">
                             <label>Code unique (ex: PRET_SOCIAL, PRET_AFFECTE) *</label>
                             <input
@@ -500,66 +451,6 @@ const PretPrestationsPage: React.FC = () => {
                             />
                         </div>
                     </div>
-
-                    {/* Choice when reassigning an existing prestation to a DIFFERENT Type */}
-                    {isChangingType && selectedType && (
-                        <div className="pret-stack" style={{ gap: 10 }}>
-                            <div className="pret-note">
-                                <strong>
-                                    Changement de type : « {editing?.typeLabel} » → « {selectedType.label} »
-                                </strong>
-                                <div style={{ marginTop: 10, display: 'grid', gap: 8 }}>
-                                    <label
-                                        className={`pret-radio-card${!form.applyNewTypeConfig ? ' selected' : ''}`}
-                                    >
-                                        <input
-                                            type="radio"
-                                            name="applyNewTypeConfig"
-                                            checked={!form.applyNewTypeConfig}
-                                            onChange={() => setForm({ ...form, applyNewTypeConfig: false })}
-                                        />
-                                        <div>
-                                            <strong>Conserver les paramètres actuels de cette prestation</strong>
-                                            <small>
-                                                Seul le rattachement au nouveau type est mis à jour ; vos montants,
-                                                règles, pièces et workflow actuels restent intacts.
-                                            </small>
-                                        </div>
-                                    </label>
-                                    <label
-                                        className={`pret-radio-card${form.applyNewTypeConfig ? ' selected' : ''}`}
-                                    >
-                                        <input
-                                            type="radio"
-                                            name="applyNewTypeConfig"
-                                            checked={Boolean(form.applyNewTypeConfig)}
-                                            onChange={() => setForm({ ...form, applyNewTypeConfig: true })}
-                                        />
-                                        <div>
-                                            <strong>
-                                                Remplacer par la configuration du type « {selectedType.label} »
-                                            </strong>
-                                            <small>
-                                                Applique les {selectedType.frontStepsCount} étape(s) adhérent,{' '}
-                                                {selectedType.workflowStepsCount} statut(s) workflow et{' '}
-                                                {selectedType.rulesCount} condition(s) du nouveau type sur cette
-                                                prestation.
-                                            </small>
-                                        </div>
-                                    </label>
-                                </div>
-                            </div>
-
-                            {willAutoArchiveOldType && oldType && (
-                                <div className="pret-note warning">
-                                    <strong>Archivage automatique de l’ancien type :</strong> « {editing?.label} » est
-                                    la dernière prestation rattachée au type <strong>« {oldType.label} »</strong>. En
-                                    confirmant ce changement, le type <strong>« {oldType.label} »</strong> sera
-                                    automatiquement archivé.
-                                </div>
-                            )}
-                        </div>
-                    )}
 
                     {/* Live Inheritance Preview when creating */}
                     {!editing && selectedType && (
@@ -710,31 +601,11 @@ const PretPrestationsPage: React.FC = () => {
                 </form>
             </PretModal>
 
-            {/* CONFIRMATION DIALOG WHEN CHANGING A PRESTATION'S TYPE */}
-            <PretConfirmDialog
-                open={typeChangeConfirmOpen}
-                title="Confirmer le changement de type de prestation ?"
-                message={
-                    `Vous allez déplacer « ${editing?.label} » du type « ${editing?.typeLabel} » vers « ${selectedType?.label} » ` +
-                    (form.applyNewTypeConfig
-                        ? 'en remplaçant ses paramètres actuels par la configuration du nouveau type.'
-                        : 'tout en conservant ses paramètres actuels.') +
-                    (willAutoArchiveOldType && oldType
-                        ? ` De plus, comme il s’agissait de la dernière prestation rattachée à « ${oldType.label} », ce dernier sera automatiquement archivé.`
-                        : '')
-                }
-                confirmLabel="Confirmer le changement"
-                kind={form.applyNewTypeConfig || willAutoArchiveOldType ? 'warning' : 'info'}
-                pending={saving}
-                onCancel={() => setTypeChangeConfirmOpen(false)}
-                onConfirm={executeSavePrestation}
-            />
-
             {/* CREATE NEW VERSION MODAL */}
             <PretModal
                 open={Boolean(versionModalTarget)}
                 title={`Nouvelle version — ${versionModalTarget?.label || ''}`}
-                subtitle="Créez une nouvelle campagne brouillon en clonant une version existante ou en repartant du type de prestation."
+                subtitle="Créez une nouvelle campagne brouillon en clonant une version existante ou en partant d’une configuration vierge."
                 size="md"
                 onClose={() => !saving && setVersionModalTarget(null)}
                 footer={
@@ -768,9 +639,7 @@ const PretPrestationsPage: React.FC = () => {
                         <div className="pret-field">
                             <label>Initialiser la configuration depuis</label>
                             <select value={verCloneId} onChange={(e) => setVerCloneId(e.target.value)}>
-                                <option value="">
-                                    Modèle du type « {versionModalTarget?.typeLabel} » (héritage frais)
-                                </option>
+                                <option value="">Configuration par défaut (vierge)</option>
                                 {(versionModalTarget?.versions || []).map((v) => (
                                     <option key={v.id} value={String(v.id)}>
                                         Cloner v{v.versionNumber} ({v.status}) — {v.campaignTitle}

@@ -252,7 +252,7 @@ const PretPrestationEditorPage: React.FC = () => {
                         {dirty && <span className="pret-badge pink">Modifications non enregistrées</span>}
                     </div>
                     <small>
-                        Type hérité : <strong>{detail.typeLabel}</strong> ({detail.typeCode}) · {config.campaignTitle}
+                        Type template d’origine : <strong>{detail.templateLabel}</strong> · {config.campaignTitle}
                     </small>
 
                     <div className="pret-version-pill-row" role="group" aria-label="Versions de cette prestation">
@@ -312,12 +312,9 @@ const PretPrestationEditorPage: React.FC = () => {
             </div>
 
             <div className="pret-note">
-                <strong>Paramétrage indépendant :</strong> cette prestation a hérité sa configuration initiale du type{' '}
-                <Link to={`/backoffice/pret/types/${detail.typeId}`} style={{ fontWeight: 700 }}>
-                    {detail.typeLabel}
-                </Link>
-                . Toute modification, ajout ou suppression effectué ici reste strictement propre à{' '}
-                <strong>{detail.label}</strong> et ne modifie jamais le type d’origine.
+                <strong>Paramétrage indépendant :</strong> cette prestation a été initialisée depuis le modèle{' '}
+                <strong>{detail.templateLabel}</strong>. Elle est totalement isolée : toute modification ici ou sur les
+                types de prestation n’a aucun impact croisé.
             </div>
 
             <PretParametricStudio
@@ -358,7 +355,7 @@ const PretPrestationEditorPage: React.FC = () => {
                 onClose={() => setPreviewOpen(false)}
                 titleFr={config.campaignTitle || detail.label}
                 titleAr={config.campaignTitleAr || detail.labelAr}
-                badge={`v${detail.versionNumber} · ${detail.typeLabel}`}
+                badge={`v${detail.versionNumber} · ${detail.templateLabel}`}
                 config={config}
             />
 
@@ -397,7 +394,7 @@ const PretPrestationEditorPage: React.FC = () => {
             <PretModal
                 open={newVerOpen}
                 title={`Nouvelle version — ${detail.label}`}
-                subtitle="Créez une version brouillon en clonant une version existante ou en repartant du type parent."
+                subtitle="Créez une version brouillon en clonant une version existante ou en partant d’une configuration vierge."
                 size="md"
                 onClose={() => !saving && setNewVerOpen(false)}
                 footer={
@@ -430,7 +427,7 @@ const PretPrestationEditorPage: React.FC = () => {
                         <div className="pret-field">
                             <label>Source de la configuration</label>
                             <select value={verCloneId} onChange={(e) => setVerCloneId(e.target.value)}>
-                                <option value="">Modèle du type « {detail.typeLabel} » (héritage frais)</option>
+                                <option value="">Configuration par défaut (vierge)</option>
                                 {detail.siblingVersions.map((v) => (
                                     <option key={v.id} value={String(v.id)}>
                                         Cloner v{v.versionNumber} ({v.status})
