@@ -171,6 +171,25 @@ const PretPrestationEditorPage: React.FC = () => {
         }
     };
 
+    const handleTogglePrestationActive = async () => {
+        if (!detail || saving) return;
+        setSaving(true);
+        try {
+            const updatedPrestation = await pretPrestationApi.toggleActive(detail.prestationId);
+            setDetail({ ...detail, prestationActive: updatedPrestation.active });
+            toast.info(
+                updatedPrestation.active ? 'Prestation réactivée' : 'Prestation désactivée',
+                updatedPrestation.active
+                    ? `« ${detail.label} » est de nouveau active et en lecture seule tant qu’elle est publiée.`
+                    : `« ${detail.label} » est temporairement désactivée : vous pouvez maintenant modifier son paramétrage et ajuster son budget.`
+            );
+        } catch (err) {
+            toast.error('Action refusée', extractPretError(err));
+        } finally {
+            setSaving(false);
+        }
+    };
+
     const openNewVersionModal = () => {
         if (!detail) return;
         const year = new Date().getFullYear();
@@ -217,6 +236,9 @@ const PretPrestationEditorPage: React.FC = () => {
         );
     }
 
+    const isLockedPublished = detail.status === 'PUBLIEE' && detail.prestationActive;
+    const effectiveCanWrite = canWrite && !isLockedPublished;
+
     return (
         <div className="pret-stack">
             {/* Dedicated Banner with Prestation Info, Version Pills & Save/Publish */}
@@ -239,15 +261,17 @@ const PretPrestationEditorPage: React.FC = () => {
                             {detail.code}
                         </span>
                         <span
-                            className={`pret-badge ${
-                                detail.status === 'PUBLIEE'
+                            className={`pret-badge ${detail.status === 'PUBLIEE'
                                     ? 'success'
                                     : detail.status === 'BROUILLON'
-                                    ? 'warning'
-                                    : 'danger'
-                            }`}
+                                        ? 'warning'
+                                        : 'danger'
+                                }`}
                         >
                             v{detail.versionNumber} · {detail.status}
+                        </span>
+                        <span className={`pret-badge ${detail.prestationActive ? 'success' : 'warning'}`}>
+                            {detail.prestationActive ? 'Active' : 'Désactivée'}
                         </span>
                         {dirty && <span className="pret-badge pink">Modifications non enregistrées</span>}
                     </div>
@@ -311,25 +335,69 @@ const PretPrestationEditorPage: React.FC = () => {
                 </div>
             </div>
 
-            <div className="pret-note">
-                <strong>Paramétrage indépendant :</strong> cette prestation a été initialisée depuis le modèle{' '}
-                <strong>{detail.templateLabel}</strong>. Elle est totalement isolée : toute modification ici ou sur les
-                types de prestation n’a aucun impact croisé.
-            </div>
+            {isLockedPublished ? (
+                <div className="pret-note warning pret-spread" style={{ flexWrap: 'wrap', gap: 12 }}>
+                    <div>
+                        <strong>Prestation publiée et active (lecture seule) :</strong> aucune modification (y compris
+                        l’ajustement du budget) n’est autorisée tant que la prestation est active. Désactivez-la
+                        temporairement pour la modifier.
+                    </div>
+                    {canWrite && (
+                        <button
+                            type="button"
+                            className="pret-btn small"
+                            disabled={saving}
+                            onClick={handleTogglePrestationActive}
+                        >
+                            Désactiver pour modifier
+                        </button>
+                    )}
+                </div>
+            ) : detail.status === 'PUBLIEE' && !detail.prestationActive ? (
+                <div className="pret-note pret-spread" style={{ flexWrap: 'wrap', gap: 12 }}>
+                    <div>
+                        <strong>Mode édition (prestation désactivée) :</strong> vous pouvez modifier les paramètres, puis enregistrer et réactiver la
+                        prestation.
+                    </div>
+                    {canWrite && (
+                        <button
+                            type="button"
+                            className="pret-btn small navy"
+                            disabled={saving || dirty}
+                            title={
+                                dirty
+                                    ? 'Enregistrez d’abord vos modifications avant de réactiver la prestation.'
+                                    : 'Réactiver cette prestation pour les adhérents'
+                            }
+                            onClick={handleTogglePrestationActive}
+                        >
+                            Réactiver la prestation
+                        </button>
+                    )}
+                </div>
+            ) : (
+                <div className="pret-note">
+                    <strong>Paramétrage indépendant :</strong> cette prestation a été initialisée depuis le modèle{' '}
+                    <strong>{detail.templateLabel}</strong>. Elle est totalement isolée : toute modification ici ou sur
+                    les types de prestation n’a aucun impact croisé.
+                </div>
+            )}
 
             <PretParametricStudio
                 config={config}
                 onChange={(next) => {
+                    if (!effectiveCanWrite) return;
                     setConfig(next);
                     setDirty(true);
                 }}
                 contextLabel={`Prestation : ${detail.label} (v${detail.versionNumber})`}
                 mode="prestation"
-                canWrite={canWrite}
+                canWrite={effectiveCanWrite}
+                isPublishedVersion={detail.status === 'PUBLIEE'}
                 activeTab={activeTab}
                 onTabChange={setActiveTab}
                 tabFooter={
-                    canWrite ? (
+                    effectiveCanWrite ? (
                         <>
                             <span className="pret-sub">
                                 {dirty

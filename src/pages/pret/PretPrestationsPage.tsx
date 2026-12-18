@@ -234,7 +234,7 @@ const PretPrestationsPage: React.FC = () => {
                     <table className="pret-table">
                         <thead>
                             <tr>
-                                <th>Code &amp; Intitulé</th>
+                                <th>Intitulé</th>
                                 <th>Type template</th>
                                 <th>Versions (cliquer pour paramétrer)</th>
                                 <th>Visibilité</th>
@@ -260,29 +260,7 @@ const PretPrestationsPage: React.FC = () => {
                                 prestations.map((p) => (
                                     <tr key={p.id}>
                                         <td>
-                                            <strong>{p.label}</strong> <span className="pret-code">{p.code}</span>{' '}
-                                            {(() => {
-                                                const nat = (p.versions[0]?.nature || 'PRET').toUpperCase();
-                                                return (
-                                                    <span
-                                                        className={`pret-badge ${
-                                                            nat === 'DON'
-                                                                ? 'success'
-                                                                : nat === 'PRET_DON'
-                                                                ? 'pink'
-                                                                : 'navy'
-                                                        }`}
-                                                    >
-                                                        {nat === 'DON'
-                                                            ? 'Don'
-                                                            : nat === 'PRET_DON'
-                                                            ? 'Prêt / Don'
-                                                            : 'Prêt'}
-                                                    </span>
-                                                );
-                                            })()}
-                                            {p.labelAr && <span className="pret-sub">{p.labelAr}</span>}
-                                            {p.tagline && <span className="pret-sub">{p.tagline}</span>}
+                                            <strong>{p.label}</strong>
                                         </td>
                                         <td>
                                             <span className="pret-badge">{p.templateLabel || 'Personnalisé'}</span>
@@ -299,13 +277,12 @@ const PretPrestationsPage: React.FC = () => {
                                                         }
                                                     >
                                                         <span
-                                                            className={`pret-badge ${
-                                                                v.status === 'PUBLIEE'
+                                                            className={`pret-badge ${v.status === 'PUBLIEE'
                                                                     ? 'success'
                                                                     : v.status === 'BROUILLON'
-                                                                    ? 'warning'
-                                                                    : 'danger'
-                                                            }`}
+                                                                        ? 'warning'
+                                                                        : 'danger'
+                                                                }`}
                                                         >
                                                             v{v.versionNumber} · {v.status}
                                                         </span>
@@ -321,9 +298,27 @@ const PretPrestationsPage: React.FC = () => {
                                             )}
                                         </td>
                                         <td>
-                                            <span className={`pret-badge ${p.active ? 'success' : 'danger'}`}>
-                                                {p.active ? 'Actif' : 'Masqué'}
-                                            </span>
+                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                                                <span className={`pret-badge ${p.active ? 'success' : 'danger'}`}>
+                                                    {p.active ? 'Actif' : 'Désactivé'}
+                                                </span>
+                                                {canWrite && (
+                                                    <button
+                                                        type="button"
+                                                        role="switch"
+                                                        aria-checked={p.active}
+                                                        className={`pret-switch${p.active ? ' on' : ''}`}
+                                                        title={
+                                                            p.active
+                                                                ? 'Désactiver / masquer cette prestation'
+                                                                : 'Activer cette prestation'
+                                                        }
+                                                        onClick={() => setToggleTarget(p)}
+                                                    >
+                                                        <span className="pret-switch-knob" />
+                                                    </button>
+                                                )}
+                                            </div>
                                         </td>
                                         <td>
                                             <div className="pret-actions">
@@ -356,13 +351,6 @@ const PretPrestationsPage: React.FC = () => {
                                                             onClick={() => openEdit(p)}
                                                         >
                                                             <PretIcon name="edit" size={13} />
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            className="pret-btn small ghost"
-                                                            onClick={() => setToggleTarget(p)}
-                                                        >
-                                                            {p.active ? 'Masquer' : 'Activer'}
                                                         </button>
                                                         <button
                                                             type="button"
@@ -409,8 +397,8 @@ const PretPrestationsPage: React.FC = () => {
                             {saving
                                 ? 'Enregistrement…'
                                 : editing
-                                ? 'Enregistrer'
-                                : 'Créer et ouvrir le paramétrage'}
+                                    ? 'Enregistrer'
+                                    : 'Créer et ouvrir le paramétrage'}
                         </button>
                     </>
                 }

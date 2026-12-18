@@ -200,7 +200,7 @@ const PretDashboardPage: React.FC = () => {
                                                 </td>
                                                 <td>
                                                     <span className={`pret-badge ${p.active ? 'success' : 'danger'}`}>
-                                                        {p.active ? 'Actif' : 'Masqué'}
+                                                        {p.active ? 'Actif' : 'Désactivé'}
                                                     </span>
                                                 </td>
                                             </tr>

@@ -31,6 +31,8 @@ export interface PretRangeItem {
     percentageRate?: string | null;
     allocatedPlaces?: number | null;
     allocatedBudget?: string | null;
+    previousAllocatedBudget?: string | null;
+    allocatedBudgetAugmentation?: string | null;
 }
 
 export interface PretRepaymentItem {
@@ -82,6 +84,7 @@ export interface PretRuleItem {
     id?: number | null;
     code: string;
     ruleType: string;
+    adherentField?: string | null;
     label: string;
     labelAr?: string | null;
     targetPopulation: string;
@@ -182,6 +185,8 @@ export interface PretParametricConfig {
     processingMode?: 'MANUAL' | 'AUTOMATIC' | string;
     sharedQuota?: boolean;
     quotaMode?: 'BUDGET' | 'PLACES' | string;
+    previousBudget?: string | null;
+    budgetAugmentation?: string | null;
 }
 
 // ===== TYPES DE PRESTATION (MODÈLES / TEMPLATES INDÉPENDANTS) =====
@@ -278,6 +283,7 @@ export interface PretVersionDetail {
     prestationId: number;
     versionId: number;
     versionLock: number;
+    prestationActive: boolean;
     templateLabel: string;
     code: string;
     label: string;

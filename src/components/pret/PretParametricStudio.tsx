@@ -24,6 +24,16 @@ import { PretIcon } from './PretIcon';
 import { PretModal } from './PretModal';
 import { usePretToast } from './PretToast';
 import {
+    ADHERENT_FIELD_CATALOG,
+    BUILTIN_RULE_META,
+    formatRuleFormulaPreview,
+    getAdherentFieldByKey,
+    getDefaultOperatorForRule,
+    getOperatorsForRule,
+    isDynamicFieldRule,
+    isValuelessOperator,
+} from './pretEligibilityMeta';
+import {
     formatDh,
     formatPercent,
     nextIncrementedCode,
@@ -252,12 +262,188 @@ interface ConfirmState {
     onConfirm: () => void;
 }
 
+interface BudgetFieldWithAugmentationProps {
+    label: string;
+    value: string | null | undefined;
+    previousValue: string | null | undefined;
+    augmentation: string | null | undefined;
+    canWrite: boolean;
+    allowAugment: boolean;
+    onDirectChange: (nextVal: string | null) => void;
+    onAugmentChange: (nextTotal: string, prevVal: string, augVal: string) => void;
+    onCancelAugment: (restoredVal: string) => void;
+}
+
+const BudgetFieldWithAugmentation: React.FC<BudgetFieldWithAugmentationProps> = ({
+    label,
+    value,
+    previousValue,
+    augmentation,
+    canWrite,
+    allowAugment,
+    onDirectChange,
+    onAugmentChange,
+    onCancelAugment,
+}) => {
+    const hasSavedAug = Boolean(previousValue && augmentation && Number(augmentation) > 0);
+    const [augmentOpen, setAugmentOpen] = useState(false);
+
+    const currentNum = Number(value || 0);
+    const showAugPanel = augmentOpen || hasSavedAug;
+    const baseOldNum = hasSavedAug ? Number(previousValue || 0) : currentNum;
+    const augNum = hasSavedAug ? Number(augmentation || 0) : 0;
+    const computedTotal = baseOldNum + augNum;
+
+    const startNewAugment = () => {
+        if (!canWrite) return;
+        const base = value && Number(value) > 0 ? String(Number(value)) : '0';
+        setAugmentOpen(true);
+        onAugmentChange(base, base, '0');
+    };
+
+    if (!showAugPanel) {
+        return (
+            <div className="pret-field full">
+                <div className="pret-spread" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <label style={{ margin: 0 }}>{label}</label>
+                    {allowAugment && (
+                        <button
+                            type="button"
+                            className="pret-btn small navy"
+                            disabled={!canWrite || currentNum <= 0}
+                            title={
+                                !canWrite
+                                    ? 'Désactivez d’abord la prestation pour ajuster le budget'
+                                    : currentNum <= 0
+                                    ? 'Saisissez d’abord un budget initial supérieur à 0 DH'
+                                    : 'Augmenter le budget en conservant l’historique de l’ancien montant'
+                            }
+                            onClick={startNewAugment}
+                        >
+                            <PretIcon name="plus" size={14} /> Augmenter le budget
+                        </button>
+                    )}
+                </div>
+                <div style={{ maxWidth: 360 }}>
+                    <input
+                        type="number"
+                        min={0}
+                        step="1000"
+                        value={value || ''}
+                        disabled={!canWrite}
+                        onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                        onChange={(e) => {
+                            const v = sanitizeNonNegativeString(e.target.value, true);
+                            onDirectChange(v || null);
+                        }}
+                    />
+                </div>
+                {value && <span className="pret-format-hint">{formatDh(value)}</span>}
+            </div>
+        );
+    }
+
+    return (
+        <div className="pret-field full">
+            <div className="pret-spread" style={{ marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+                <label style={{ margin: 0 }}>{label} — Ajustement / Augmentation</label>
+                {canWrite && (
+                    <div className="pret-actions" style={{ gap: 6 }}>
+                        {hasSavedAug && (
+                            <button
+                                type="button"
+                                className="pret-btn small secondary"
+                                onClick={startNewAugment}
+                                title="Appliquer une nouvelle augmentation sur le budget total actuel"
+                            >
+                                <PretIcon name="plus" size={13} /> Nouvelle augmentation
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            className="pret-btn small ghost"
+                            onClick={() => {
+                                setAugmentOpen(false);
+                                onCancelAugment(String(baseOldNum));
+                            }}
+                        >
+                            Annuler l’augmentation
+                        </button>
+                    </div>
+                )}
+            </div>
+
+            <div
+                style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+                    gap: 12,
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    background: '#f8fbfc',
+                    border: '1px solid var(--line)',
+                }}
+            >
+                <div className="pret-field">
+                    <label>Ancien budget (DH)</label>
+                    <input value={formatDh(String(baseOldNum))} disabled />
+                </div>
+
+                <div className="pret-field">
+                    <label>Montant d’augmentation (+ DH)</label>
+                    <input
+                        type="number"
+                        min={0}
+                        step="1000"
+                        placeholder="Ex. 50000"
+                        value={augmentation ?? ''}
+                        disabled={!canWrite}
+                        onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                        onChange={(e) => {
+                            const augStr = sanitizeNonNegativeString(e.target.value, true);
+                            const nextAug = Number(augStr || 0);
+                            const nextTotal = baseOldNum + nextAug;
+                            onAugmentChange(String(nextTotal), String(baseOldNum), augStr || '0');
+                        }}
+                    />
+                    {augmentation && Number(augmentation) > 0 && (
+                        <span className="pret-format-hint" style={{ color: 'var(--fos-pink)' }}>
+                            + {formatDh(augmentation)}
+                        </span>
+                    )}
+                </div>
+
+                <div className="pret-field">
+                    <label>Nouveau budget total (DH)</label>
+                    <div
+                        style={{
+                            padding: '9px 12px',
+                            borderRadius: 9,
+                            background: '#eefaf3',
+                            border: '1px solid #b7e4c7',
+                            color: 'var(--success)',
+                            fontWeight: 750,
+                            fontSize: 15,
+                        }}
+                    >
+                        {formatDh(String(computedTotal))}
+                    </div>
+                    <span className="pret-format-hint">
+                        {formatDh(String(baseOldNum))} + {formatDh(String(augNum))}
+                    </span>
+                </div>
+            </div>
+        </div>
+    );
+};
+
 interface PretParametricStudioProps {
     config: PretParametricConfig;
     onChange: (next: PretParametricConfig) => void;
     contextLabel: string;
     mode: 'type' | 'prestation';
     canWrite: boolean;
+    isPublishedVersion?: boolean;
     activeTab: PretStudioTab;
     onTabChange: (tab: PretStudioTab) => void;
     extraGeneralSection?: React.ReactNode;
@@ -373,16 +559,16 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
 
         switch (addModal.type) {
             case 'advantage':
-                onChange({ ...config, advantages: [...config.advantages, addModal.draft] });
+                onChange({ ...config, advantages: [addModal.draft, ...config.advantages] });
                 toast.success('Avantage ajouté', `« ${addModal.draft.titleFr} » ajouté.`);
                 break;
             case 'custom-param':
                 onChange({
                     ...config,
-                    customParameters: [
-                        ...config.customParameters,
-                        { ...addModal.draft, displayOrder: config.customParameters.length + 1 },
-                    ],
+                    customParameters: [addModal.draft, ...config.customParameters].map((p, i) => ({
+                        ...p,
+                        displayOrder: i + 1,
+                    })),
                 });
                 toast.success('Paramètre ajouté', `« ${addModal.draft.label} » ajouté.`);
                 break;
@@ -422,63 +608,66 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                     ...addModal.draft,
                     maxAmount: calcMode === 'FIXED' ? addModal.draft.minAmount : addModal.draft.maxAmount,
                     stepAmount: calcMode === 'RANGE' ? addModal.draft.stepAmount : '0',
-                    displayOrder: config.amountRanges.length + 1,
+                    displayOrder: 1,
                 };
                 onChange({
                     ...config,
-                    amountRanges: [...config.amountRanges, normalizedDraft],
+                    amountRanges: [normalizedDraft, ...config.amountRanges].map((r, i) => ({
+                        ...r,
+                        displayOrder: i + 1,
+                    })),
                 });
                 toast.success('Formule ajoutée', `« ${addModal.draft.label} » ajoutée.`);
                 break;
             }
             case 'repayment':
-                onChange({ ...config, repaymentOptions: [...config.repaymentOptions, addModal.draft] });
+                onChange({ ...config, repaymentOptions: [addModal.draft, ...config.repaymentOptions] });
                 toast.success(
                     'Option de remboursement ajoutée',
                     `${addModal.draft.beneficiaryType} · ${addModal.draft.mode}`
                 );
                 break;
             case 'charge':
-                onChange({ ...config, charges: [...config.charges, addModal.draft] });
+                onChange({ ...config, charges: [addModal.draft, ...config.charges] });
                 toast.success('Charge ajoutée', `« ${addModal.draft.description || addModal.draft.chargeType} » ajoutée.`);
                 break;
             case 'rule':
                 onChange({
                     ...config,
-                    eligibilityRules: [
-                        ...config.eligibilityRules,
-                        { ...addModal.draft, displayOrder: config.eligibilityRules.length + 1 },
-                    ],
+                    eligibilityRules: [addModal.draft, ...config.eligibilityRules].map((r, i) => ({
+                        ...r,
+                        displayOrder: i + 1,
+                    })),
                 });
                 toast.success('Condition ajoutée', `« ${addModal.draft.label} » ajoutée.`);
                 break;
             case 'document':
                 onChange({
                     ...config,
-                    requiredDocuments: [
-                        ...config.requiredDocuments,
-                        { ...addModal.draft, displayOrder: config.requiredDocuments.length + 1 },
-                    ],
+                    requiredDocuments: [addModal.draft, ...config.requiredDocuments].map((d, i) => ({
+                        ...d,
+                        displayOrder: i + 1,
+                    })),
                 });
                 toast.success('Pièce justificative ajoutée', `« ${addModal.draft.label} » ajoutée.`);
                 break;
             case 'front-step':
                 onChange({
                     ...config,
-                    frontSteps: [
-                        ...config.frontSteps,
-                        { ...addModal.draft, stepOrder: config.frontSteps.length + 1 },
-                    ],
+                    frontSteps: [addModal.draft, ...config.frontSteps].map((s, i) => ({
+                        ...s,
+                        stepOrder: i + 1,
+                    })),
                 });
                 toast.success('Étape adhérent ajoutée', `« ${addModal.draft.label} » ajoutée au parcours.`);
                 break;
             case 'workflow-step':
                 onChange({
                     ...config,
-                    workflowSteps: [
-                        ...config.workflowSteps,
-                        { ...addModal.draft, stepOrder: config.workflowSteps.length + 1 },
-                    ],
+                    workflowSteps: [addModal.draft, ...config.workflowSteps].map((w, i) => ({
+                        ...w,
+                        stepOrder: i + 1,
+                    })),
                 });
                 toast.success('Étape workflow ajoutée', `« ${addModal.draft.backofficeLabel} » ajoutée.`);
                 break;
@@ -488,7 +677,7 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                 if (target) {
                     next[addModal.wfIndex] = {
                         ...target,
-                        transitions: [...(target.transitions || []), addModal.draft],
+                        transitions: [addModal.draft, ...(target.transitions || [])],
                     };
                     onChange({ ...config, workflowSteps: next });
                     toast.success('Décision ajoutée', `Bouton « ${addModal.draft.actionLabel} » ajouté.`);
@@ -643,6 +832,239 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                     </option>
                 ))}
             </select>
+        );
+    };
+
+    const renderRuleComparisonControls = (
+        rule: PretRuleItem,
+        disabled: boolean,
+        onPatch: (patch: Partial<PretRuleItem>) => void,
+        autoFillLabel = false
+    ) => {
+        const dynamic = isDynamicFieldRule(rule.ruleType);
+        const selectedField = getAdherentFieldByKey(rule.adherentField);
+        const operators = getOperatorsForRule(rule.ruleType, rule.adherentField);
+        const normalizedOp =
+            operators.some((o) => o.code === (rule.operator || '').toUpperCase())
+                ? (rule.operator || '').toUpperCase()
+                : operators[0]?.code || 'EQ';
+        const hideRefVal = dynamic && isValuelessOperator(normalizedOp);
+        const builtInMeta = BUILTIN_RULE_META[(rule.ruleType || '').toUpperCase()];
+        const hasCustomRuleInList = activeRuleTypes.some((rt) => rt.code === 'CUSTOM_ADHERENT_FIELD');
+        const formulaPreview = formatRuleFormulaPreview({ ...rule, operator: normalizedOp });
+
+        const profilFields = ADHERENT_FIELD_CATALOG.filter((f) => f.group === 'Profil Adhérent');
+        const situationFields = ADHERENT_FIELD_CATALOG.filter((f) => f.group === 'Situation familiale & financière');
+
+        return (
+            <>
+                <div className="pret-field">
+                    <label>Type de règle de contrôle *</label>
+                    <select
+                        value={rule.ruleType}
+                        disabled={disabled}
+                        onChange={(e) => {
+                            const nextType = e.target.value;
+                            const nextDynamic = isDynamicFieldRule(nextType);
+                            const found = activeRuleTypes.find((rt) => rt.code === nextType);
+                            const nextFieldKey = nextDynamic
+                                ? rule.adherentField || ADHERENT_FIELD_CATALOG[0].key
+                                : null;
+                            const nextOp = getDefaultOperatorForRule(nextType, nextFieldKey);
+                            const linked = getLinkedValuesForRule(nextType);
+                            let nextRefVal = linked[0]?.code || '';
+                            if (nextDynamic) {
+                                const fObj = getAdherentFieldByKey(nextFieldKey);
+                                nextRefVal = fObj?.enumOptions?.[0]?.value || '';
+                            }
+                            const patch: Partial<PretRuleItem> = {
+                                ruleType: nextType,
+                                adherentField: nextFieldKey,
+                                operator: nextOp,
+                                referenceValue: nextRefVal,
+                            };
+                            if (autoFillLabel) {
+                                patch.label = nextDynamic
+                                    ? getAdherentFieldByKey(nextFieldKey)?.label || ''
+                                    : found?.label || rule.label;
+                                patch.labelAr = nextDynamic ? '' : found?.labelAr || rule.labelAr;
+                            }
+                            onPatch(patch);
+                        }}
+                    >
+                        {!hasCustomRuleInList && (
+                            <option value="CUSTOM_ADHERENT_FIELD">
+                                Condition personnalisée sur un champ Adhérent
+                            </option>
+                        )}
+                        {!activeRuleTypes.some((rt) => rt.code === rule.ruleType) &&
+                            rule.ruleType &&
+                            rule.ruleType !== 'CUSTOM_ADHERENT_FIELD' && (
+                                <option value={rule.ruleType}>{rule.ruleType}</option>
+                            )}
+                        {activeRuleTypes.map((rt) => (
+                            <option key={rt.id} value={rt.code}>
+                                {rt.label}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+
+                {dynamic ? (
+                    <div className="pret-field">
+                        <label>Champ Adhérent à comparer *</label>
+                        <select
+                            value={rule.adherentField || ''}
+                            disabled={disabled}
+                            onChange={(e) => {
+                                const nextFieldKey = e.target.value;
+                                const fObj = getAdherentFieldByKey(nextFieldKey);
+                                const nextOps = getOperatorsForRule(rule.ruleType, nextFieldKey);
+                                const nextOp = nextOps.some((o) => o.code === normalizedOp)
+                                    ? normalizedOp
+                                    : getDefaultOperatorForRule(rule.ruleType, nextFieldKey);
+                                const nextRefVal = fObj?.enumOptions?.[0]?.value || '';
+                                const patch: Partial<PretRuleItem> = {
+                                    adherentField: nextFieldKey,
+                                    operator: nextOp,
+                                    referenceValue: nextRefVal,
+                                };
+                                if (autoFillLabel && fObj) {
+                                    patch.label = fObj.label;
+                                }
+                                onPatch(patch);
+                            }}
+                        >
+                            <option value="">— Sélectionner un champ Adhérent —</option>
+                            <optgroup label="Profil Adhérent">
+                                {profilFields.map((f) => (
+                                    <option key={f.key} value={f.key}>
+                                        {f.label}
+                                    </option>
+                                ))}
+                            </optgroup>
+                            <optgroup label="Situation familiale & financière">
+                                {situationFields.map((f) => (
+                                    <option key={f.key} value={f.key}>
+                                        {f.label}
+                                    </option>
+                                ))}
+                            </optgroup>
+                        </select>
+                    </div>
+                ) : (
+                    <div className="pret-field">
+                        <label>Donnée Adhérent évaluée</label>
+                        <input
+                            value={builtInMeta?.adherentSourceLabel || 'Profil Adhérent'}
+                            disabled
+                        />
+                    </div>
+                )}
+
+                <div className="pret-field">
+                    <label>Opérateur de comparaison *</label>
+                    <select
+                        value={normalizedOp}
+                        disabled={disabled || operators.length <= 1}
+                        onChange={(e) => {
+                            const nextOp = e.target.value;
+                            onPatch({
+                                operator: nextOp,
+                                referenceValue: isValuelessOperator(nextOp) ? '' : rule.referenceValue || '',
+                            });
+                        }}
+                    >
+                        {operators.map((op) => (
+                            <option key={op.code} value={op.code}>
+                                {op.label}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+
+                {!hideRefVal && (
+                    <div
+                        className={
+                            rule.ruleType === 'FINANCIAL_SITUATION_REGULAR'
+                                ? 'pret-field full'
+                                : 'pret-field'
+                        }
+                    >
+                        <label>
+                            {rule.ruleType === 'FINANCIAL_SITUATION_REGULAR'
+                                ? 'Impayés à contrôler (= 0) *'
+                                : normalizedOp === 'IN' || normalizedOp === 'NOT_IN'
+                                ? 'Valeurs attendues (séparées par virgule) *'
+                                : 'Seuil / Valeur de référence *'}
+                        </label>
+                        {dynamic ? (
+                            selectedField?.enumOptions &&
+                            normalizedOp !== 'IN' &&
+                            normalizedOp !== 'NOT_IN' ? (
+                                <select
+                                    value={rule.referenceValue || selectedField.enumOptions[0]?.value || ''}
+                                    disabled={disabled}
+                                    onChange={(e) => onPatch({ referenceValue: e.target.value })}
+                                >
+                                    {selectedField.enumOptions.map((opt) => (
+                                        <option key={opt.value} value={opt.value}>
+                                            {opt.label}
+                                        </option>
+                                    ))}
+                                </select>
+                            ) : selectedField?.valueType === 'NUMBER' &&
+                              normalizedOp !== 'IN' &&
+                              normalizedOp !== 'NOT_IN' ? (
+                                <input
+                                    type="number"
+                                    step="any"
+                                    value={rule.referenceValue || ''}
+                                    disabled={disabled}
+                                    placeholder={selectedField.placeholder || 'Ex. 0'}
+                                    onChange={(e) => onPatch({ referenceValue: e.target.value })}
+                                />
+                            ) : (
+                                <input
+                                    type="text"
+                                    value={rule.referenceValue || ''}
+                                    disabled={disabled}
+                                    placeholder={
+                                        normalizedOp === 'IN' || normalizedOp === 'NOT_IN'
+                                            ? 'Ex. DGI, TGR, MEF'
+                                            : selectedField?.placeholder || 'Saisissez la valeur attendue…'
+                                    }
+                                    onChange={(e) => onPatch({ referenceValue: e.target.value })}
+                                />
+                            )
+                        ) : (
+                            renderThresholdSelect(
+                                rule.ruleType,
+                                rule.referenceValue || '',
+                                disabled,
+                                (nextVal) => onPatch({ referenceValue: nextVal })
+                            )
+                        )}
+                    </div>
+                )}
+
+                {formulaPreview && (
+                    <div className="pret-field full">
+                        <div
+                            style={{
+                                padding: '8px 12px',
+                                borderRadius: 9,
+                                background: '#eef6f9',
+                                border: '1px solid #cce3ec',
+                                fontSize: 12.5,
+                                color: 'var(--fos-navy)',
+                            }}
+                        >
+                            <strong>Condition évaluée :</strong> {formulaPreview}
+                        </div>
+                    </div>
+                )}
+            </>
         );
     };
 
@@ -924,26 +1346,38 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                 <div className="pret-formgrid">
                                                     {(config.nature || 'PRET').toUpperCase() !== 'PRET_DON' ? (
                                                         (config.quotaMode || 'BUDGET').toUpperCase() === 'BUDGET' ? (
-                                                            <div className="pret-field">
-                                                                <label>Budget de la campagne (DH)</label>
-                                                                <input
-                                                                    type="number"
-                                                                    min={0}
-                                                                    step="1000"
-                                                                    value={config.budget || ''}
-                                                                    disabled={!canWrite}
-                                                                    onKeyDown={(e) => preventNegativeKeyDown(e, true)}
-                                                                    onChange={(e) => {
-                                                                        const v = sanitizeNonNegativeString(e.target.value, true);
-                                                                        onChange({ ...config, budget: v || null });
-                                                                    }}
-                                                                />
-                                                                {config.budget && (
-                                                                    <span className="pret-format-hint">
-                                                                        {formatDh(config.budget)}
-                                                                    </span>
-                                                                )}
-                                                            </div>
+                                                            <BudgetFieldWithAugmentation
+                                                                label="Budget de la campagne (DH)"
+                                                                value={config.budget}
+                                                                previousValue={config.previousBudget}
+                                                                augmentation={config.budgetAugmentation}
+                                                                canWrite={canWrite}
+                                                                allowAugment={mode === 'prestation'}
+                                                                onDirectChange={(v) =>
+                                                                    onChange({
+                                                                        ...config,
+                                                                        budget: v,
+                                                                        previousBudget: null,
+                                                                        budgetAugmentation: null,
+                                                                    })
+                                                                }
+                                                                onAugmentChange={(nextTotal, prevVal, augVal) =>
+                                                                    onChange({
+                                                                        ...config,
+                                                                        budget: nextTotal,
+                                                                        previousBudget: prevVal,
+                                                                        budgetAugmentation: augVal,
+                                                                    })
+                                                                }
+                                                                onCancelAugment={(restoredVal) =>
+                                                                    onChange({
+                                                                        ...config,
+                                                                        budget: restoredVal,
+                                                                        previousBudget: null,
+                                                                        budgetAugmentation: null,
+                                                                    })
+                                                                }
+                                                            />
                                                         ) : (
                                                             <div className="pret-field">
                                                                 <label>Nombre de places</label>
@@ -1664,28 +2098,44 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                 </div>
                                                 <div className="pret-formgrid">
                                                     {rangeQuotaMode === 'BUDGET' ? (
-                                                        <div className="pret-field">
-                                                            <label>Budget alloué (DH)</label>
-                                                            <input
-                                                                type="number"
-                                                                min={0}
-                                                                step="1000"
-                                                                value={r.allocatedBudget || ''}
-                                                                disabled={!canWrite}
-                                                                onKeyDown={(e) => preventNegativeKeyDown(e, true)}
-                                                                onChange={(e) => {
-                                                                    const v = sanitizeNonNegativeString(e.target.value, true);
-                                                                    const next = [...config.amountRanges];
-                                                                    next[idx] = { ...r, allocatedBudget: v || null };
-                                                                    onChange({ ...config, amountRanges: next });
-                                                                }}
-                                                            />
-                                                            {r.allocatedBudget && (
-                                                                <span className="pret-format-hint">
-                                                                    {formatDh(r.allocatedBudget)}
-                                                                </span>
-                                                            )}
-                                                        </div>
+                                                        <BudgetFieldWithAugmentation
+                                                            label="Budget alloué (DH)"
+                                                            value={r.allocatedBudget}
+                                                            previousValue={r.previousAllocatedBudget}
+                                                            augmentation={r.allocatedBudgetAugmentation}
+                                                            canWrite={canWrite}
+                                                            allowAugment={mode === 'prestation'}
+                                                            onDirectChange={(v) => {
+                                                                const next = [...config.amountRanges];
+                                                                next[idx] = {
+                                                                    ...r,
+                                                                    allocatedBudget: v,
+                                                                    previousAllocatedBudget: null,
+                                                                    allocatedBudgetAugmentation: null,
+                                                                };
+                                                                onChange({ ...config, amountRanges: next });
+                                                            }}
+                                                            onAugmentChange={(nextTotal, prevVal, augVal) => {
+                                                                const next = [...config.amountRanges];
+                                                                next[idx] = {
+                                                                    ...r,
+                                                                    allocatedBudget: nextTotal,
+                                                                    previousAllocatedBudget: prevVal,
+                                                                    allocatedBudgetAugmentation: augVal,
+                                                                };
+                                                                onChange({ ...config, amountRanges: next });
+                                                            }}
+                                                            onCancelAugment={(restoredVal) => {
+                                                                const next = [...config.amountRanges];
+                                                                next[idx] = {
+                                                                    ...r,
+                                                                    allocatedBudget: restoredVal,
+                                                                    previousAllocatedBudget: null,
+                                                                    allocatedBudgetAugmentation: null,
+                                                                };
+                                                                onChange({ ...config, amountRanges: next });
+                                                            }}
+                                                        />
                                                     ) : (
                                                         <div className="pret-field">
                                                             <label>Places allouées</label>
@@ -2620,10 +3070,13 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                                 config.eligibilityRules.map((r) => r.code)
                                                             ),
                                                             ruleType: firstCode,
+                                                            adherentField: isDynamicFieldRule(firstCode)
+                                                                ? ADHERENT_FIELD_CATALOG[0].key
+                                                                : null,
                                                             label: firstRt?.label || '',
                                                             labelAr: firstRt?.labelAr || '',
                                                             targetPopulation: 'ALL',
-                                                            operator: 'GTE',
+                                                            operator: getDefaultOperatorForRule(firstCode),
                                                             referenceValue: firstVal,
                                                             effect: 'BLOQUANT',
                                                             failureMessage: '',
@@ -2650,58 +3103,11 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                     {config.eligibilityRules.map((rule, idx) => (
                                         <div key={idx} className="pret-soft-block">
                                             <div className="pret-formgrid">
-                                                <div className="pret-field">
-                                                    <label>Type de règle de contrôle *</label>
-                                                    <select
-                                                        value={rule.ruleType}
-                                                        disabled={!canWrite}
-                                                        onChange={(e) => {
-                                                            const nextType = e.target.value;
-                                                            const linked = getLinkedValuesForRule(nextType);
-                                                            const nextRefVal = linked[0]?.code || '';
-                                                            const next = [...config.eligibilityRules];
-                                                            next[idx] = {
-                                                                ...rule,
-                                                                ruleType: nextType,
-                                                                referenceValue: nextRefVal,
-                                                            };
-                                                            onChange({ ...config, eligibilityRules: next });
-                                                        }}
-                                                    >
-                                                        {!activeRuleTypes.some((rt) => rt.code === rule.ruleType) &&
-                                                            rule.ruleType && (
-                                                                <option value={rule.ruleType}>{rule.ruleType}</option>
-                                                            )}
-                                                        {activeRuleTypes.map((rt) => (
-                                                            <option key={rt.id} value={rt.code}>
-                                                                {rt.label}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                </div>
-                                                <div
-                                                    className={
-                                                        rule.ruleType === 'FINANCIAL_SITUATION_REGULAR'
-                                                            ? 'pret-field full'
-                                                            : 'pret-field'
-                                                    }
-                                                >
-                                                    <label>
-                                                        {rule.ruleType === 'FINANCIAL_SITUATION_REGULAR'
-                                                            ? 'Impayés à contrôler (= 0) *'
-                                                            : 'Seuil / Valeur de référence *'}
-                                                    </label>
-                                                    {renderThresholdSelect(
-                                                        rule.ruleType,
-                                                        rule.referenceValue || '',
-                                                        !canWrite,
-                                                        (nextVal) => {
-                                                            const next = [...config.eligibilityRules];
-                                                            next[idx] = { ...rule, referenceValue: nextVal };
-                                                            onChange({ ...config, eligibilityRules: next });
-                                                        }
-                                                    )}
-                                                </div>
+                                                {renderRuleComparisonControls(rule, !canWrite, (patch) => {
+                                                    const next = [...config.eligibilityRules];
+                                                    next[idx] = { ...rule, ...patch };
+                                                    onChange({ ...config, eligibilityRules: next });
+                                                })}
                                                 <div className="pret-field">
                                                     <label>Intitulé (FR) *</label>
                                                     <input
@@ -4627,56 +5033,16 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
 
                             {addModal.type === 'rule' && (
                                 <>
-                                    <div className="pret-field">
-                                        <label>Type de règle de contrôle *</label>
-                                        <select
-                                            value={addModal.draft.ruleType}
-                                            onChange={(e) => {
-                                                const nextType = e.target.value;
-                                                const found = activeRuleTypes.find((r) => r.code === nextType);
-                                                const linked = getLinkedValuesForRule(nextType);
-                                                setAddModal({
-                                                    ...addModal,
-                                                    draft: {
-                                                        ...addModal.draft,
-                                                        ruleType: nextType,
-                                                        referenceValue: linked[0]?.code || '',
-                                                        label: found?.label || addModal.draft.label,
-                                                        labelAr: found?.labelAr || addModal.draft.labelAr,
-                                                    },
-                                                });
-                                            }}
-                                        >
-                                            {activeRuleTypes.map((rt) => (
-                                                <option key={rt.id} value={rt.code}>
-                                                    {rt.label}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                    <div
-                                        className={
-                                            addModal.draft.ruleType === 'FINANCIAL_SITUATION_REGULAR'
-                                                ? 'pret-field full'
-                                                : 'pret-field'
-                                        }
-                                    >
-                                        <label>
-                                            {addModal.draft.ruleType === 'FINANCIAL_SITUATION_REGULAR'
-                                                ? 'Impayés à contrôler (= 0) *'
-                                                : 'Seuil / Valeur de référence *'}
-                                        </label>
-                                        {renderThresholdSelect(
-                                            addModal.draft.ruleType,
-                                            addModal.draft.referenceValue || '',
-                                            false,
-                                            (nextVal) =>
-                                                setAddModal({
-                                                    ...addModal,
-                                                    draft: { ...addModal.draft, referenceValue: nextVal },
-                                                })
-                                        )}
-                                    </div>
+                                    {renderRuleComparisonControls(
+                                        addModal.draft,
+                                        false,
+                                        (patch) =>
+                                            setAddModal({
+                                                ...addModal,
+                                                draft: { ...addModal.draft, ...patch },
+                                            }),
+                                        true
+                                    )}
                                     <div className="pret-field">
                                         <label>Intitulé de la condition (FR) *</label>
                                         <input
