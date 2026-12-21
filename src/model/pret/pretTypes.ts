@@ -187,6 +187,16 @@ export interface PretParametricConfig {
     quotaMode?: 'BUDGET' | 'PLACES' | string;
     previousBudget?: string | null;
     budgetAugmentation?: string | null;
+    primeFirstDueShift?: number | null;
+}
+
+export interface PretBaremePrimeItem {
+    id: number;
+    echelle: string;
+    echelon: string;
+    montantPrime: number;
+    actif: boolean;
+    updatedAtUtc?: string | null;
 }
 
 // ===== TYPES DE PRESTATION (MODÈLES / TEMPLATES INDÉPENDANTS) =====

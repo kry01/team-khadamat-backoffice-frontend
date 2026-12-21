@@ -1213,9 +1213,15 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                     <select
                                         value={(config.processingMode || 'MANUAL').toUpperCase()}
                                         disabled={!canWrite}
-                                        onChange={(e) =>
-                                            onChange({ ...config, processingMode: e.target.value })
-                                        }
+                                        onChange={(e) => {
+                                            const nextMode = e.target.value;
+                                            onChange({
+                                                ...config,
+                                                processingMode: nextMode,
+                                                primeFirstDueShift:
+                                                    nextMode === 'AUTOMATIC' ? 0 : config.primeFirstDueShift ?? 0,
+                                            });
+                                        }}
                                     >
                                         {PROCESSING_MODE_OPTIONS.map((opt) => (
                                             <option key={opt.value} value={opt.value}>
@@ -1224,6 +1230,31 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                         ))}
                                     </select>
                                 </div>
+                                {(config.nature || 'PRET').toUpperCase() !== 'DON' &&
+                                    (config.processingMode || 'MANUAL').toUpperCase() !== 'AUTOMATIC' && (
+                                        <div className="pret-field">
+                                            <label>Décalage 1ère échéance sur prime (n échéances)</label>
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                step={1}
+                                                disabled={!canWrite}
+                                                onKeyDown={preventNegativeKeyDown}
+                                                value={config.primeFirstDueShift ?? 0}
+                                                onChange={(e) => {
+                                                    const n = parseNonNegativeInt(e.target.value);
+                                                    onChange({
+                                                        ...config,
+                                                        primeFirstDueShift: n ?? 0,
+                                                    });
+                                                }}
+                                            />
+                                            <span className="pret-format-hint">
+                                                Nombre d’échéances bimestrielles de décalage après la date calculée par
+                                                la règle du 21 du mois (0 = aucun décalage).
+                                            </span>
+                                        </div>
+                                    )}
                                 {(config.nature || 'PRET').toUpperCase() !== 'DON' && (
                                     <div className="pret-field">
                                         <label>Taux d’intérêt annuel (%)</label>
