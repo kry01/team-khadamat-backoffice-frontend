@@ -260,7 +260,12 @@ const PretPrestationsPage: React.FC = () => {
                                 prestations.map((p) => (
                                     <tr key={p.id}>
                                         <td>
-                                            <strong>{p.label}</strong>
+                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                                                <span className="pret-badge" title="Ordre d’affichage côté adhérent">
+                                                    #{p.displayOrder}
+                                                </span>
+                                                <strong>{p.label}</strong>
+                                            </div>
                                         </td>
                                         <td>
                                             <span className="pret-badge">{p.templateLabel || 'Personnalisé'}</span>
@@ -616,6 +621,25 @@ const PretPrestationsPage: React.FC = () => {
                                     setForm({ ...form, displayOrder: parseNonNegativeInt(e.target.value, 1) ?? 1 })
                                 }
                             />
+                            {(() => {
+                                const conflict = prestations.find(
+                                    (p) => p.id !== editing?.id && p.displayOrder === form.displayOrder
+                                );
+                                if (!conflict) return null;
+                                return (
+                                    <span
+                                        style={{
+                                            fontSize: 12,
+                                            color: 'var(--warning, #b45309)',
+                                            fontWeight: 500,
+                                            marginTop: 4,
+                                        }}
+                                    >
+                                        L’ordre #{form.displayOrder} est actuellement utilisé par « {conflict.label} » —
+                                        les autres prestations seront décalées automatiquement à l’enregistrement.
+                                    </span>
+                                );
+                            })()}
                         </div>
                     </div>
                 </form>

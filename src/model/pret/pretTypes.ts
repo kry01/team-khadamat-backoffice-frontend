@@ -197,15 +197,6 @@ export interface PretParametricConfig {
     notaryRibPhase?: 'NONE' | 'CREATION' | 'COMPLEMENT' | string;
 }
 
-export interface PretBaremePrimeItem {
-    id: number;
-    echelle: string;
-    echelon: string;
-    montantPrime: number;
-    actif: boolean;
-    updatedAtUtc?: string | null;
-}
-
 // ===== TYPES DE PRESTATION (MODÈLES / TEMPLATES INDÉPENDANTS) =====
 
 export interface PretTypePrestation {

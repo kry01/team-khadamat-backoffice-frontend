@@ -1,29 +1,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { extractPretError, pretBaremePrimeApi, pretReferentielApi } from '../../api/pret/pretApi';
+import { extractPretError, pretReferentielApi } from '../../api/pret/pretApi';
 import { PretArabicInput } from '../../components/pret/PretArabicInput';
 import { PretConfirmDialog } from '../../components/pret/PretConfirmDialog';
 import { PretIcon } from '../../components/pret/PretIcon';
 import { PretModal } from '../../components/pret/PretModal';
 import { usePretToast } from '../../components/pret/PretToast';
-import {
-    nextIncrementedCode,
-    preventNegativeKeyDown,
-    sanitizeNonNegativeString,
-} from '../../components/pret/pretInputUtils';
+import { nextIncrementedCode } from '../../components/pret/pretInputUtils';
 import { usePretAccess } from '../../hooks/pret/PretAccessContext';
 import type {
-    PretBaremePrimeItem,
     PretReferentielCatalog,
     PretReferentielItem,
     PretRuleTypeReferentiel,
     SavePretReferentielPayload,
 } from '../../model/pret/pretTypes';
 
-type ParamSection = 'rules' | 'bareme-prime' | 'echelles' | 'charges' | 'front-steps' | 'wf-roles' | 'rejections';
+type ParamSection = 'rules' | 'echelles' | 'charges' | 'front-steps' | 'wf-roles' | 'rejections';
 type SimpleListCode = 'ECHELLE' | 'CHARGE_TYPE' | 'FRONT_STEP_TYPE' | 'WORKFLOW_ROLE' | 'REJECTION_REASON';
-
-const BAREME_ECHELLES = ['06', '07', '08', '09', '10', '11', '12', '13'];
-const BAREME_ECHELONS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10'];
 
 interface EditModalState {
     mode: 'create' | 'edit';
@@ -43,9 +35,6 @@ const PretParametersPage: React.FC = () => {
 
     const [section, setSection] = useState<ParamSection>('rules');
     const [catalog, setCatalog] = useState<PretReferentielCatalog | null>(null);
-    const [baremeValues, setBaremeValues] = useState<Record<string, string>>({});
-    const [baremeCount, setBaremeCount] = useState(0);
-    const [savingBareme, setSavingBareme] = useState(false);
     const [selectedRuleCode, setSelectedRuleCode] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -60,17 +49,8 @@ const PretParametersPage: React.FC = () => {
     const load = useCallback(async () => {
         setLoading(true);
         try {
-            const [data, baremeList] = await Promise.all([
-                pretReferentielApi.getCatalog(),
-                pretBaremePrimeApi.list().catch(() => [] as PretBaremePrimeItem[]),
-            ]);
+            const data = await pretReferentielApi.getCatalog();
             setCatalog(data);
-            const map: Record<string, string> = {};
-            for (const item of baremeList) {
-                map[`${item.echelle}_${item.echelon}`] = String(item.montantPrime ?? 0);
-            }
-            setBaremeValues(map);
-            setBaremeCount(baremeList.length);
             setSelectedRuleCode((cur) => {
                 if (cur && data.eligibilityRuleTypes.some((r) => r.code === cur)) return cur;
                 return data.eligibilityRuleTypes[0]?.code || null;
@@ -81,38 +61,6 @@ const PretParametersPage: React.FC = () => {
             setLoading(false);
         }
     }, [toast]);
-
-    const handleSaveBareme = async () => {
-        if (!canWrite || savingBareme) return;
-        setSavingBareme(true);
-        try {
-            const entries: Array<{ echelle: string; echelon: string; montantPrime: number; actif: boolean }> = [];
-            for (const ech of BAREME_ECHELLES) {
-                for (const echelon of BAREME_ECHELONS) {
-                    const raw = baremeValues[`${ech}_${echelon}`] ?? '0';
-                    const parsed = Number.parseFloat(String(raw).replace(',', '.'));
-                    entries.push({
-                        echelle: ech,
-                        echelon,
-                        montantPrime: Number.isNaN(parsed) || parsed < 0 ? 0 : parsed,
-                        actif: true,
-                    });
-                }
-            }
-            const saved = await pretBaremePrimeApi.bulkSave(entries);
-            const nextMap: Record<string, string> = {};
-            for (const item of saved) {
-                nextMap[`${item.echelle}_${item.echelon}`] = String(item.montantPrime ?? 0);
-            }
-            setBaremeValues(nextMap);
-            setBaremeCount(saved.length);
-            toast.success('Barème enregistré', 'Les montants des primes par échelle et échelon ont été mis à jour.');
-        } catch (err) {
-            toast.error('Enregistrement impossible', extractPretError(err));
-        } finally {
-            setSavingBareme(false);
-        }
-    };
 
     useEffect(() => {
         load();
@@ -424,16 +372,6 @@ const PretParametersPage: React.FC = () => {
                     <button
                         type="button"
                         role="tab"
-                        aria-selected={section === 'bareme-prime'}
-                        className={`pret-filter-tab${section === 'bareme-prime' ? ' active' : ''}`}
-                        onClick={() => setSection('bareme-prime')}
-                    >
-                        <span>Barème des primes (QC)</span>
-                        <span className="pret-badge">{baremeCount}</span>
-                    </button>
-                    <button
-                        type="button"
-                        role="tab"
                         aria-selected={section === 'echelles'}
                         className={`pret-filter-tab${section === 'echelles' ? ' active' : ''}`}
                         onClick={() => setSection('echelles')}
@@ -678,95 +616,6 @@ const PretParametersPage: React.FC = () => {
                                         </div>
                                     </div>
                                 )}
-                            </div>
-                        </div>
-                    )}
-
-                    {section === 'bareme-prime' && (
-                        <div className="pret-panel">
-                            <div className="pret-panel-head">
-                                <div>
-                                    <h3 className="pret-panel-title">
-                                        Barème des primes bimestrielles (Échelle × Échelon)
-                                    </h3>
-                                    <span className="pret-sub">
-                                        Montant de référence (DH) utilisé pour le calcul dynamique de la Quotité
-                                        Cessible (QC = Prime − Σ échéances en cours). Modifiez les montants puis
-                                        enregistrez.
-                                    </span>
-                                </div>
-                                {canWrite && (
-                                    <button
-                                        type="button"
-                                        className="pret-btn small"
-                                        disabled={savingBareme}
-                                        onClick={handleSaveBareme}
-                                    >
-                                        <PretIcon name="check" size={14} />{' '}
-                                        {savingBareme ? 'Enregistrement…' : 'Enregistrer le barème'}
-                                    </button>
-                                )}
-                            </div>
-                            <div className="pret-table-wrap">
-                                <div className="pret-table-scroll">
-                                    <table className="pret-table">
-                                        <thead>
-                                            <tr>
-                                                <th style={{ minWidth: 110 }}>Échelle \ Échelon</th>
-                                                {BAREME_ECHELONS.map((ech) => (
-                                                    <th key={ech} style={{ textAlign: 'center', minWidth: 92 }}>
-                                                        Éch. {ech}
-                                                    </th>
-                                                ))}
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {BAREME_ECHELLES.map((echelle) => (
-                                                <tr key={echelle}>
-                                                    <td>
-                                                        <strong>
-                                                            {echelle === '12'
-                                                                ? 'Échelle 12 (HE)'
-                                                                : `Échelle ${echelle}`}
-                                                        </strong>
-                                                    </td>
-                                                    {BAREME_ECHELONS.map((echelon) => {
-                                                        const key = `${echelle}_${echelon}`;
-                                                        return (
-                                                            <td key={key} style={{ padding: '6px 6px' }}>
-                                                                <input
-                                                                    type="number"
-                                                                    min={0}
-                                                                    step="50"
-                                                                    disabled={!canWrite}
-                                                                    onKeyDown={preventNegativeKeyDown}
-                                                                    value={baremeValues[key] ?? ''}
-                                                                    onChange={(e) =>
-                                                                        setBaremeValues((prev) => ({
-                                                                            ...prev,
-                                                                            [key]: sanitizeNonNegativeString(
-                                                                                e.target.value
-                                                                            ),
-                                                                        }))
-                                                                    }
-                                                                    style={{
-                                                                        width: '100%',
-                                                                        minWidth: 78,
-                                                                        padding: '6px 8px',
-                                                                        borderRadius: 7,
-                                                                        border: '1px solid var(--border-strong)',
-                                                                        textAlign: 'right',
-                                                                        fontSize: 13,
-                                                                    }}
-                                                                />
-                                                            </td>
-                                                        );
-                                                    })}
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
                             </div>
                         </div>
                     )}

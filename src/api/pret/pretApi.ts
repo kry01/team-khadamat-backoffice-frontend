@@ -7,7 +7,6 @@ import type {
     CreatePretVersionPayload,
     ExecuteTransitionPayload,
     PretAdherentItem,
-    PretBaremePrimeItem,
     PretMyAccess,
     PretPermissionItem,
     PretPrestationItem,
@@ -130,14 +129,6 @@ export const pretReferentielApi = {
     update: (id: number, payload: UpdatePretReferentielPayload) =>
         apiClient.put<PretReferentielItem>(`/pret/backoffice/referentiels/${id}`, payload).then((r) => r.data),
     delete: (id: number) => apiClient.delete(`/pret/backoffice/referentiels/${id}`),
-};
-
-export const pretBaremePrimeApi = {
-    list: () => apiClient.get<PretBaremePrimeItem[]>('/pret/backoffice/bareme-prime').then((r) => r.data),
-    bulkSave: (entries: Array<{ echelle: string; echelon: string; montantPrime: number; actif?: boolean }>) =>
-        apiClient
-            .put<PretBaremePrimeItem[]>('/pret/backoffice/bareme-prime', { entries })
-            .then((r) => r.data),
 };
 
 export const pretDemandeApi = {
