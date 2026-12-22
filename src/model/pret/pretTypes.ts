@@ -574,6 +574,7 @@ export interface BoScheduleLine {
     principal: number;
     charges: number;
     status: string;
+    remainingBalance?: number;
 }
 
 export interface BoContract {
@@ -620,6 +621,7 @@ export interface BoDemandeDetail {
     availableTransitions: BoAvailableTransition[];
     workflowStages: BoWorkflowStage[];
     contract?: BoContract | null;
+    previewSchedule?: BoScheduleLine[];
     notaryRibPhase?: 'NONE' | 'CREATION' | 'COMPLEMENT' | string;
     canEditNotaryRib?: boolean;
 }

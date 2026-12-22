@@ -612,12 +612,12 @@ const PretRequestDetailPage: React.FC = () => {
                     )}
             </div>
 
-            {/* 6. Contrat & Échéancier when VIRE (Full-width columned section) */}
-            {detail.contract && (
+            {/* 6. Contrat & Échéancier when VIRE, or Tableau d'amortissement prévisionnel before VIRE */}
+            {detail.contract ? (
                 <div className="pret-panel">
                     <div className="pret-panel-head" style={{ marginBottom: 14 }}>
                         <h3 className="pret-panel-title" style={{ margin: 0 }}>
-                            Contrat {detail.contract.contractNumber} &amp; Échéancier (
+                            Contrat {detail.contract.contractNumber} &amp; Tableau d’amortissement (
                             {detail.contract.schedule.length} échéances)
                         </h3>
                         <span className="pret-badge success">{detail.contract.status}</span>
@@ -628,9 +628,10 @@ const PretRequestDetailPage: React.FC = () => {
                                     <tr>
                                         <th>#</th>
                                         <th>Date d’échéance</th>
-                                        <th>Montant</th>
+                                        <th>Échéance</th>
                                         <th>Capital</th>
                                         <th>Charges</th>
+                                        <th>Capital restant</th>
                                         <th>Statut</th>
                                     </tr>
                                 </thead>
@@ -644,6 +645,7 @@ const PretRequestDetailPage: React.FC = () => {
                                             </td>
                                             <td>{formatDh(line.principal)}</td>
                                             <td>{formatDh(line.charges)}</td>
+                                            <td>{formatDh(line.remainingBalance)}</td>
                                             <td>
                                                 <span className="pret-badge">{line.status}</span>
                                             </td>
@@ -653,7 +655,44 @@ const PretRequestDetailPage: React.FC = () => {
                             </table>
                         </div>
                 </div>
-            )}
+            ) : detail.previewSchedule && detail.previewSchedule.length > 0 ? (
+                <div className="pret-panel">
+                    <div className="pret-panel-head" style={{ marginBottom: 14 }}>
+                        <h3 className="pret-panel-title" style={{ margin: 0 }}>
+                            Tableau d’amortissement prévisionnel ({detail.previewSchedule.length} échéances)
+                        </h3>
+                        <span className="pret-badge">Prévisionnel</span>
+                    </div>
+                    <div className="pret-table-scroll" style={{ maxHeight: 340 }}>
+                        <table className="pret-table pret-table-sticky">
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Date estimée</th>
+                                    <th>Échéance</th>
+                                    <th>Capital</th>
+                                    <th>Intérêts</th>
+                                    <th>Capital restant</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {detail.previewSchedule.map((line) => (
+                                    <tr key={line.number}>
+                                        <td>#{line.number}</td>
+                                        <td>{line.dueDate}</td>
+                                        <td>
+                                            <strong>{formatDh(line.amount)}</strong>
+                                        </td>
+                                        <td>{formatDh(line.principal)}</td>
+                                        <td>{formatDh(line.charges)}</td>
+                                        <td>{formatDh(line.remainingBalance)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            ) : null}
 
             {/* 7. Contrôles d'éligibilité (Full-width columned section) */}
             <div className="pret-panel">
