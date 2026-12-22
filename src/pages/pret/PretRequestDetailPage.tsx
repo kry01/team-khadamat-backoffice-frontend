@@ -152,6 +152,12 @@ const PretRequestDetailPage: React.FC = () => {
     const s = detail.summary;
     const isNegativeAction = (t: BoAvailableTransition) =>
         t.actionCode.includes('REJET') || t.actionCode.includes('RETOUR');
+    const rescanTransition = detail.availableTransitions.find(
+        (t) =>
+            t.allowedForCurrentUser &&
+            (t.actionCode.toUpperCase().includes('RESCAN') ||
+                t.targetStateCode.toUpperCase().includes('RESCAN'))
+    );
 
     const customEntries = Object.entries(detail.customParameters || {});
 
@@ -574,6 +580,19 @@ const PretRequestDetailPage: React.FC = () => {
                     <h3 className="pret-panel-title" style={{ margin: 0 }}>
                         Pièces justificatives ({detail.documents.length})
                     </h3>
+                    {rescanTransition && (
+                        <button
+                            type="button"
+                            className="pret-btn small danger"
+                            onClick={() => {
+                                setPendingTransition(rescanTransition);
+                                setReasonCode('');
+                                setComment('');
+                            }}
+                        >
+                            <PretIcon name="restore" size={13} /> {rescanTransition.actionLabel}
+                        </button>
+                    )}
                 </div>
                 {detail.documents.length === 0 ? (
                         <div className="pret-empty" style={{ padding: '18px 14px' }}>
