@@ -31,6 +31,8 @@ export interface PretRangeItem {
     percentageRate?: string | null;
     allocatedPlaces?: number | null;
     allocatedBudget?: string | null;
+    previousAllocatedBudget?: string | null;
+    allocatedBudgetAugmentation?: string | null;
 }
 
 export interface PretRepaymentItem {
@@ -43,6 +45,8 @@ export interface PretRepaymentItem {
     minGrade?: number | null;
     maxGrade?: number | null;
     amountCap?: string | null;
+    rangeId?: number | null;
+    rangeIndex?: number | null;
 }
 
 export interface PretChargeItem {
@@ -57,6 +61,10 @@ export interface PretChargeItem {
     description?: string | null;
     descriptionAr?: string | null;
     toConfirm: boolean;
+    conditionField?: string | null;
+    conditionOperator?: string | null;
+    conditionValue?: string | null;
+    conditionValueMax?: string | null;
 }
 
 export interface PretCustomParamItem {
@@ -82,6 +90,7 @@ export interface PretRuleItem {
     id?: number | null;
     code: string;
     ruleType: string;
+    adherentField?: string | null;
     label: string;
     labelAr?: string | null;
     targetPopulation: string;
@@ -182,15 +191,22 @@ export interface PretParametricConfig {
     processingMode?: 'MANUAL' | 'AUTOMATIC' | string;
     sharedQuota?: boolean;
     quotaMode?: 'BUDGET' | 'PLACES' | string;
+    previousBudget?: string | null;
+    budgetAugmentation?: string | null;
+    primeFirstDueShift?: number | null;
+    notaryRibPhase?: 'NONE' | 'CREATION' | 'COMPLEMENT' | string;
 }
 
-// ===== TYPES DE PRESTATION (MODÈLES CONFIGURABLES) =====
-
-export interface PretLinkedPrestationBrief {
+export interface PretBaremePrimeItem {
     id: number;
-    code: string;
-    label: string;
+    echelle: string;
+    echelon: string;
+    montantPrime: number;
+    actif: boolean;
+    updatedAtUtc?: string | null;
 }
+
+// ===== TYPES DE PRESTATION (MODÈLES / TEMPLATES INDÉPENDANTS) =====
 
 export interface PretTypePrestation {
     id: number;
@@ -199,11 +215,6 @@ export interface PretTypePrestation {
     labelAr?: string | null;
     description?: string | null;
     icon: string;
-    archived: boolean;
-    archivedAtUtc?: string | null;
-    previouslyUsed: boolean;
-    linkedPrestationsCount: number;
-    linkedPrestations: PretLinkedPrestationBrief[];
     frontStepsCount: number;
     workflowStepsCount: number;
     customParamsCount: number;
@@ -220,16 +231,7 @@ export interface SavePretTypePayload {
     templateConfig?: PretParametricConfig | null;
 }
 
-export interface DuplicatePretTypePayload {
-    code: string;
-    label: string;
-    labelAr?: string;
-    description?: string;
-    icon: string;
-    templateConfig?: PretParametricConfig | null;
-}
-
-// ===== PRESTATIONS & VERSIONS =====
+// ===== PRESTATIONS & VERSIONS (ISOLÉES DES MODÈLES) =====
 
 export interface PretVersionSummary {
     id: number;
@@ -251,9 +253,7 @@ export interface PretVersionSummary {
 export interface PretPrestationItem {
     id: number;
     version: number;
-    typeId: number;
-    typeCode: string;
-    typeLabel: string;
+    templateLabel: string;
     code: string;
     label: string;
     labelAr?: string | null;
@@ -269,11 +269,12 @@ export interface PretPrestationItem {
     active: boolean;
     createdAtUtc?: string | null;
     versions: PretVersionSummary[];
-    autoArchivedTypeLabel?: string | null;
+    demandesCount?: number;
+    deletable?: boolean;
 }
 
 export interface SavePretPrestationPayload {
-    typeId: number;
+    templateTypeId?: number | null;
     code: string;
     label: string;
     labelAr?: string;
@@ -287,7 +288,6 @@ export interface SavePretPrestationPayload {
     badgeAr?: string;
     displayOrder: number;
     active: boolean;
-    applyNewTypeConfig?: boolean;
 }
 
 export interface CreatePretVersionPayload {
@@ -295,15 +295,15 @@ export interface CreatePretVersionPayload {
     campaignTitle: string;
     campaignTitleAr?: string;
     cloneFromVersionId?: number | null;
+    templateTypeId?: number | null;
 }
 
 export interface PretVersionDetail {
     prestationId: number;
     versionId: number;
     versionLock: number;
-    typeId: number;
-    typeCode: string;
-    typeLabel: string;
+    prestationActive: boolean;
+    templateLabel: string;
     code: string;
     label: string;
     labelAr?: string | null;
@@ -629,10 +629,21 @@ export interface BoDemandeDetail {
     availableTransitions: BoAvailableTransition[];
     workflowStages: BoWorkflowStage[];
     contract?: BoContract | null;
+    notaryRibPhase?: 'NONE' | 'CREATION' | 'COMPLEMENT' | string;
+    canEditNotaryRib?: boolean;
 }
 
 export interface ExecuteTransitionPayload {
     actionCode: string;
     reasonCode?: string;
     comment?: string;
+}
+
+export interface UpdateNotaryPayload {
+    notarySurname?: string;
+    notaryGivenName?: string;
+    notaryEmail?: string;
+    notaryPhone?: string;
+    notaryAddress?: string;
+    notaryRib: string;
 }

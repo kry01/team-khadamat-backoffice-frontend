@@ -35,6 +35,19 @@ const PretRequestDetailPage: React.FC = () => {
     const [comment, setComment] = useState('');
     const [submitting, setSubmitting] = useState(false);
 
+    const [notaryRibInput, setNotaryRibInput] = useState('');
+    const [notarySurnameInput, setNotarySurnameInput] = useState('');
+    const [notaryGivenNameInput, setNotaryGivenNameInput] = useState('');
+    const [notaryPhoneInput, setNotaryPhoneInput] = useState('');
+    const [savingNotary, setSavingNotary] = useState(false);
+
+    const syncNotaryInputs = (d: BoDemandeDetail) => {
+        setNotaryRibInput(d.notaryRib || '');
+        setNotarySurnameInput(d.notarySurname || '');
+        setNotaryGivenNameInput(d.notaryGivenName || '');
+        setNotaryPhoneInput(d.notaryPhone || '');
+    };
+
     const load = async () => {
         if (!id) return;
         setLoading(true);
@@ -45,11 +58,38 @@ const PretRequestDetailPage: React.FC = () => {
                 pretReferentielApi.getCatalog().catch(() => null),
             ]);
             setDetail(d);
+            syncNotaryInputs(d);
             if (ref) setRejectionReasons(ref.rejectionReasons.filter((r) => r.active));
         } catch (err) {
             setError(extractPretError(err));
         } finally {
             setLoading(false);
+        }
+    };
+
+    const handleSaveNotary = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!detail || savingNotary) return;
+        const cleanRib = notaryRibInput.replace(/\s+/g, '');
+        if (!/^\d{24}$/.test(cleanRib)) {
+            toast.warning('RIB invalide', 'Le RIB du notaire doit contenir exactement 24 chiffres.');
+            return;
+        }
+        setSavingNotary(true);
+        try {
+            const updated = await pretDemandeApi.updateNotary(detail.summary.id, {
+                notaryRib: cleanRib,
+                notarySurname: notarySurnameInput.trim(),
+                notaryGivenName: notaryGivenNameInput.trim(),
+                notaryPhone: notaryPhoneInput.trim(),
+            });
+            setDetail(updated);
+            syncNotaryInputs(updated);
+            toast.success('RIB du notaire enregistré', 'Les coordonnées bancaires du notaire ont été mises à jour.');
+        } catch (err) {
+            toast.error('Enregistrement impossible', extractPretError(err));
+        } finally {
+            setSavingNotary(false);
         }
     };
 
@@ -401,6 +441,103 @@ const PretRequestDetailPage: React.FC = () => {
                         </div>
                     </div>
             </div>
+
+            {/* 3b. Coordonnées & RIB du notaire (Saisie Gestionnaire Métier) */}
+            {((detail.notaryRibPhase && detail.notaryRibPhase !== 'NONE') ||
+                detail.notaryRib ||
+                detail.notarySurname) && (
+                <div className="pret-panel">
+                    <div className="pret-panel-head" style={{ marginBottom: 14 }}>
+                        <div>
+                            <h3 className="pret-panel-title" style={{ margin: 0 }}>
+                                Coordonnées &amp; RIB du notaire (Saisie Gestionnaire Métier)
+                            </h3>
+                            <span className="pret-sub">
+                                {detail.notaryRibPhase === 'COMPLEMENT'
+                                    ? 'Phase configurée : saisie du RIB lors de la phase de complément du dossier (documents physiques).'
+                                    : 'Phase configurée : saisie du RIB dès la création de la demande (d’après le scan joint par l’adhérent).'}
+                            </span>
+                        </div>
+                        <span
+                            className={`pret-badge ${
+                                detail.notaryRib && /^\d{24}$/.test(detail.notaryRib) ? 'success' : 'warning'
+                            }`}
+                        >
+                            {detail.notaryRib && /^\d{24}$/.test(detail.notaryRib)
+                                ? 'RIB notaire renseigné'
+                                : 'RIB notaire à saisir'}
+                        </span>
+                    </div>
+
+                    {detail.canEditNotaryRib ? (
+                        <form onSubmit={handleSaveNotary} className="pret-stack" style={{ gap: 12 }}>
+                            <div className="pret-formgrid">
+                                <div className="pret-field">
+                                    <label>RIB du notaire (24 chiffres) *</label>
+                                    <input
+                                        maxLength={24}
+                                        placeholder="24 chiffres sans espaces"
+                                        style={{ fontFamily: 'monospace', letterSpacing: '0.04em' }}
+                                        value={notaryRibInput}
+                                        onChange={(e) => setNotaryRibInput(e.target.value.replace(/[^0-9]/g, ''))}
+                                    />
+                                    <span className="pret-format-hint">{notaryRibInput.length} / 24 chiffres</span>
+                                </div>
+                                <div className="pret-field">
+                                    <label>Nom du notaire</label>
+                                    <input
+                                        value={notarySurnameInput}
+                                        onChange={(e) => setNotarySurnameInput(e.target.value)}
+                                    />
+                                </div>
+                                <div className="pret-field">
+                                    <label>Prénom du notaire</label>
+                                    <input
+                                        value={notaryGivenNameInput}
+                                        onChange={(e) => setNotaryGivenNameInput(e.target.value)}
+                                    />
+                                </div>
+                                <div className="pret-field">
+                                    <label>Téléphone du notaire</label>
+                                    <input
+                                        value={notaryPhoneInput}
+                                        onChange={(e) => setNotaryPhoneInput(e.target.value)}
+                                    />
+                                </div>
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                                <button
+                                    type="submit"
+                                    className="pret-btn small"
+                                    disabled={savingNotary || notaryRibInput.length !== 24}
+                                >
+                                    <PretIcon name="check" size={14} />{' '}
+                                    {savingNotary ? 'Enregistrement…' : 'Enregistrer le RIB du notaire'}
+                                </button>
+                            </div>
+                        </form>
+                    ) : (
+                        <div className="pret-detail-meta-grid">
+                            <div className="pret-detail-meta-item">
+                                <small>RIB du notaire</small>
+                                <strong style={{ fontFamily: 'monospace', letterSpacing: '0.02em' }}>
+                                    {detail.notaryRib || 'Non renseigné'}
+                                </strong>
+                            </div>
+                            <div className="pret-detail-meta-item">
+                                <small>Notaire</small>
+                                <strong>
+                                    {[detail.notaryGivenName, detail.notarySurname].filter(Boolean).join(' ') || '—'}
+                                </strong>
+                            </div>
+                            <div className="pret-detail-meta-item">
+                                <small>Téléphone</small>
+                                <strong>{detail.notaryPhone || '—'}</strong>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
 
             {/* 4. Informations saisies par l'adhérent (Full-width columned section) */}
             <div className="pret-panel">

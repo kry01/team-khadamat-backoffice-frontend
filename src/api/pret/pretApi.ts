@@ -5,9 +5,9 @@ import type {
     CreatePretRolePayload,
     CreatePretUserPayload,
     CreatePretVersionPayload,
-    DuplicatePretTypePayload,
     ExecuteTransitionPayload,
     PretAdherentItem,
+    PretBaremePrimeItem,
     PretMyAccess,
     PretPermissionItem,
     PretPrestationItem,
@@ -21,6 +21,7 @@ import type {
     SavePretReferentielPayload,
     SavePretTypePayload,
     SavePretVersionFullPayload,
+    UpdateNotaryPayload,
     UpdatePretReferentielPayload,
     UpdatePretRolePayload,
     UpdatePretUserPayload,
@@ -59,19 +60,8 @@ export const pretTypeApi = {
     getById: (id: number) => apiClient.get<PretTypePrestation>(`/pret/backoffice/types/${id}`).then((r) => r.data),
     create: (payload: SavePretTypePayload) =>
         apiClient.post<PretTypePrestation>('/pret/backoffice/types', payload).then((r) => r.data),
-    /** Cas 1 : Sauvegarde directe quand le type n'est lié à aucune prestation. */
     update: (id: number, payload: SavePretTypePayload) =>
         apiClient.put<PretTypePrestation>(`/pret/backoffice/types/${id}`, payload).then((r) => r.data),
-    /** Cas 2A : Enregistrer et appliquer les modifications sur toutes les prestations déjà liées. */
-    updateAndApplyToLinked: (id: number, payload: SavePretTypePayload) =>
-        apiClient.put<PretTypePrestation>(`/pret/backoffice/types/${id}/apply-to-linked`, payload).then((r) => r.data),
-    /** Cas 2B : Dupliquer le type avec les nouvelles modifications sans modifier l'ancien type ni ses prestations. */
-    duplicateAndSave: (id: number, payload: DuplicatePretTypePayload) =>
-        apiClient.post<PretTypePrestation>(`/pret/backoffice/types/${id}/duplicate-save`, payload).then((r) => r.data),
-    archive: (id: number) =>
-        apiClient.post<PretTypePrestation>(`/pret/backoffice/types/${id}/archive`).then((r) => r.data),
-    restore: (id: number) =>
-        apiClient.post<PretTypePrestation>(`/pret/backoffice/types/${id}/restore`).then((r) => r.data),
     delete: (id: number) => apiClient.delete(`/pret/backoffice/types/${id}`),
 };
 
@@ -142,6 +132,14 @@ export const pretReferentielApi = {
     delete: (id: number) => apiClient.delete(`/pret/backoffice/referentiels/${id}`),
 };
 
+export const pretBaremePrimeApi = {
+    list: () => apiClient.get<PretBaremePrimeItem[]>('/pret/backoffice/bareme-prime').then((r) => r.data),
+    bulkSave: (entries: Array<{ echelle: string; echelon: string; montantPrime: number; actif?: boolean }>) =>
+        apiClient
+            .put<PretBaremePrimeItem[]>('/pret/backoffice/bareme-prime', { entries })
+            .then((r) => r.data),
+};
+
 export const pretDemandeApi = {
     list: (q = '', status = 'all') =>
         apiClient
@@ -152,6 +150,10 @@ export const pretDemandeApi = {
     executeTransition: (id: number, payload: ExecuteTransitionPayload) =>
         apiClient
             .post<BoDemandeDetail>(`/pret/backoffice/demandes/${id}/transition`, payload)
+            .then((r) => r.data),
+    updateNotary: (id: number, payload: UpdateNotaryPayload) =>
+        apiClient
+            .put<BoDemandeDetail>(`/pret/backoffice/demandes/${id}/notary`, payload)
             .then((r) => r.data),
     downloadFile: async (fileId: number, fileName?: string) => {
         const res = await apiClient.get(`/pret/backoffice/demandes/files/${fileId}`, { responseType: 'blob' });

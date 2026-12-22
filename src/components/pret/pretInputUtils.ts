@@ -114,6 +114,28 @@ export interface PretConfigValidationResult {
 }
 
 /** Real-time cross-field validation across all 8 sections of a Type or Prestation config. */
+export function resolveEffectiveBudgetForRange(
+    config: PretParametricConfig,
+    r: { benefitKind?: string | null; allocatedBudget?: string | null }
+): number | null {
+    const nature = (config.nature || 'PRET').toUpperCase();
+    const effKind =
+        nature === 'DON' ? 'DON' : nature === 'PRET' ? 'PRET' : (r.benefitKind || 'PRET').toUpperCase();
+    if (config.sharedQuota === false) {
+        const dedicated = Number(r.allocatedBudget || 0);
+        return !Number.isNaN(dedicated) && dedicated > 0 ? dedicated : null;
+    }
+    if ((config.quotaMode || 'BUDGET').toUpperCase() === 'PLACES') {
+        return null;
+    }
+    if (nature === 'PRET_DON') {
+        const partBudget = Number(effKind === 'DON' ? config.budgetDon || 0 : config.budgetPret || 0);
+        if (!Number.isNaN(partBudget) && partBudget > 0) return partBudget;
+    }
+    const globalBudget = Number(config.budget || 0);
+    return !Number.isNaN(globalBudget) && globalBudget > 0 ? globalBudget : null;
+}
+
 export function validateParametricConfig(
     config: PretParametricConfig,
     mode: 'type' | 'prestation'
@@ -157,6 +179,7 @@ export function validateParametricConfig(
         const maxA = Number(r.maxAmount || 0);
         const stepA = Number(r.stepAmount || 0);
         const pct = Number(r.percentageRate || 0);
+        const effBudget = resolveEffectiveBudgetForRange(config, r);
         if (calcMode === 'PERCENTAGE') {
             if (pct <= 0 || pct > 100) {
                 byTab.amounts.push(`${ref} : le pourcentage doit être compris entre 0 et 100 %.`);
@@ -164,13 +187,39 @@ export function validateParametricConfig(
         } else if (calcMode === 'FIXED') {
             if (minA <= 0) {
                 byTab.amounts.push(`${ref} : le montant fixe doit être supérieur à 0 DH.`);
+            } else if (effBudget != null && minA > effBudget) {
+                byTab.amounts.push(
+                    `${ref} : le montant fixe (${formatDh(minA)}) ne peut pas dépasser le budget alloué (${formatDh(effBudget)}).`
+                );
             }
         } else {
+            const spread = maxA - minA;
             if (maxA < minA) {
                 byTab.amounts.push(`${ref} : le montant maximal doit être supérieur ou égal au montant minimal.`);
             }
             if (stepA <= 0) {
                 byTab.amounts.push(`${ref} : le palier doit être supérieur à 0 DH.`);
+            } else if (spread > 0 && stepA > spread) {
+                byTab.amounts.push(
+                    `${ref} : le palier (${formatDh(stepA)}) ne peut pas dépasser l’écart entre montant max et montant min (${formatDh(spread)}).`
+                );
+            } else if (spread > 0 && Math.abs(spread % stepA) > 0.001 && Math.abs((spread % stepA) - stepA) > 0.001) {
+                byTab.amounts.push(
+                    `${ref} : le palier (${formatDh(stepA)}) doit diviser exactement l’écart entre min et max (${formatDh(spread)}).`
+                );
+            } else if (spread === 0 && maxA > 0 && stepA > maxA) {
+                byTab.amounts.push(
+                    `${ref} : le palier (${formatDh(stepA)}) ne peut pas dépasser le montant maximal (${formatDh(maxA)}).`
+                );
+            }
+            if (effBudget != null && maxA > effBudget) {
+                byTab.amounts.push(
+                    `${ref} : le montant maximal (${formatDh(maxA)}) ne peut pas dépasser le budget alloué (${formatDh(effBudget)}).`
+                );
+            } else if (effBudget != null && minA > effBudget) {
+                byTab.amounts.push(
+                    `${ref} : le montant minimal (${formatDh(minA)}) ne peut pas dépasser le budget alloué (${formatDh(effBudget)}).`
+                );
             }
         }
         if (r.minGrade != null && r.maxGrade != null && r.maxGrade < r.minGrade) {
@@ -179,10 +228,63 @@ export function validateParametricConfig(
     });
     if (nature !== 'DON') {
         config.repaymentOptions.forEach((o, i) => {
-            if (o.maxInstalments < o.minInstalments) {
+            if (o.minInstalments < 1 || o.maxInstalments < 1) {
+                byTab.amounts.push(
+                    `Option de remboursement #${i + 1} : les échéances minimales et maximales doivent être supérieures ou égales à 1.`
+                );
+            } else if (o.maxInstalments < o.minInstalments) {
                 byTab.amounts.push(
                     `Option de remboursement #${i + 1} : les échéances max (${o.maxInstalments}) doivent être ≥ aux échéances min (${o.minInstalments}).`
                 );
+            } else {
+                const freqU = (o.frequency || '').toUpperCase();
+                const isMonthly =
+                    freqU === 'MONTHLY'
+                        ? true
+                        : freqU === 'BIMONTHLY'
+                        ? false
+                        : (o.mode || '').toUpperCase() === 'SALAIRE' || (o.mode || '').toUpperCase() === 'PENSION';
+                const pretRanges = (config.amountRanges || []).filter(
+                    (r) =>
+                        (r.benefitKind || 'PRET').toUpperCase() !== 'DON' &&
+                        ((r.maxYears != null && r.maxYears > 0) || (r.maxMonths != null && r.maxMonths > 0))
+                );
+                let ceiling: number | null = null;
+                if (o.rangeIndex != null && o.rangeIndex >= 0 && o.rangeIndex < config.amountRanges.length) {
+                    const lr = config.amountRanges[o.rangeIndex];
+                    if (lr && (lr.benefitKind || 'PRET').toUpperCase() !== 'DON') {
+                        if (lr.maxYears != null && lr.maxYears > 0) {
+                            ceiling = isMonthly ? lr.maxYears * 12 : lr.maxYears * 6;
+                        } else if (lr.maxMonths != null && lr.maxMonths > 0) {
+                            ceiling = isMonthly ? lr.maxMonths : Math.max(1, Math.floor(lr.maxMonths / 2));
+                        }
+                    }
+                } else if (pretRanges.length > 0) {
+                    const pop = (o.beneficiaryType || 'ALL').toUpperCase();
+                    const exact = pretRanges.filter((r) => (r.beneficiaryType || 'ALL').toUpperCase() === pop);
+                    const globals = pretRanges.filter((r) => (r.beneficiaryType || 'ALL').toUpperCase() === 'ALL');
+                    const pool = exact.length > 0 ? exact : globals.length > 0 ? globals : pretRanges;
+                    let best = 0;
+                    for (const r of pool) {
+                        const c =
+                            r.maxYears != null && r.maxYears > 0
+                                ? isMonthly
+                                    ? r.maxYears * 12
+                                    : r.maxYears * 6
+                                : r.maxMonths != null && r.maxMonths > 0
+                                ? isMonthly
+                                    ? r.maxMonths
+                                    : Math.max(1, Math.floor(r.maxMonths / 2))
+                                : 0;
+                        if (c > best) best = c;
+                    }
+                    if (best > 0) ceiling = best;
+                }
+                if (ceiling != null && o.maxInstalments > ceiling) {
+                    byTab.amounts.push(
+                        `Option de remboursement #${i + 1} : les échéances max (${o.maxInstalments}) dépassent le plafond de la durée maximale configurée (${ceiling} échéances).`
+                    );
+                }
             }
         });
     }
@@ -218,15 +320,36 @@ export function validateParametricConfig(
             byTab['front-steps'].push(`Étape #${i + 1} : le titre affiché (FR) est obligatoire.`);
         }
     });
+    if (nature !== 'DON') {
+        const hasDeductionConsent = config.frontSteps.some(
+            (s) => s.active !== false && (s.stepType || '').toUpperCase() === 'CONSENT_DEDUCTION'
+        );
+        if (!hasDeductionConsent) {
+            byTab['front-steps'].push(
+                'Pour un prêt, l’étape « Autorisation de prélèvement » (CONSENT_DEDUCTION) est obligatoire.'
+            );
+        }
+    }
 
     // Tab 8: workflow
     if (config.workflowSteps.length > 0 && !config.workflowSteps.some((w) => w.initialState)) {
         byTab.workflow.push('Au moins un statut du workflow doit être marqué comme « Statut initial ».');
     }
+    const existingWfCodes = new Set(
+        config.workflowSteps.map((w) => (w.code || '').trim().toUpperCase()).filter(Boolean)
+    );
     config.workflowSteps.forEach((w, i) => {
         if (!w.backofficeLabel?.trim() || !w.frontofficeLabel?.trim()) {
             byTab.workflow.push(`Statut #${i + 1} : les libellés Back-Office et Adhérent sont obligatoires.`);
         }
+        (w.transitions || []).forEach((tr) => {
+            const target = (tr.targetStateCode || '').trim().toUpperCase();
+            if (!target || !existingWfCodes.has(target)) {
+                byTab.workflow.push(
+                    `Étape « ${w.backofficeLabel || w.code} » : la décision « ${tr.actionLabel || tr.actionCode} » pointe vers un statut inexistant (${target || 'vide'}).`
+                );
+            }
+        });
     });
 
     const tabOrder: PretValidationTab[] = [

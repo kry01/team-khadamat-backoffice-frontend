@@ -795,7 +795,7 @@
 
 .pret-toast-stack {
   position: fixed;
-  bottom: 22px;
+  top: 76px;
   right: 22px;
   z-index: 1100;
   display: flex;
@@ -1701,6 +1701,47 @@
   z-index: 2;
   background: #f3f8fa;
   box-shadow: 0 1px 0 var(--line);
+}
+
+/* Inline Visibility Toggle Switch */
+.pret-switch {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  border: 0;
+  padding: 0;
+  background: #cbd5e1;
+  cursor: pointer;
+  transition: background-color 0.18s ease;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.pret-switch.on {
+  background: var(--success);
+}
+
+.pret-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pret-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: transform 0.18s ease;
+}
+
+.pret-switch.on .pret-switch-knob {
+  transform: translateX(18px);
 }
 
 @media (max-width: 960px) {
