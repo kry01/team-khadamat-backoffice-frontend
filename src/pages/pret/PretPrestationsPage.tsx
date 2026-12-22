@@ -352,13 +352,45 @@ const PretPrestationsPage: React.FC = () => {
                                                         >
                                                             <PretIcon name="edit" size={13} />
                                                         </button>
-                                                        <button
-                                                            type="button"
-                                                            className="pret-btn small ghost"
-                                                            onClick={() => setDeleteTarget(p)}
-                                                        >
-                                                            <PretIcon name="trash" size={13} />
-                                                        </button>
+                                                        {(() => {
+                                                            const hasPublishedVersion = p.versions.some(
+                                                                (v) => v.status === 'PUBLIEE' || v.status === 'CLOTUREE'
+                                                            );
+                                                            const demandesCount = p.demandesCount ?? 0;
+                                                            const isDeletable =
+                                                                p.deletable !== undefined
+                                                                    ? p.deletable
+                                                                    : !hasPublishedVersion && demandesCount === 0;
+                                                            const deleteBlockedReason =
+                                                                demandesCount > 0
+                                                                    ? `Suppression refusée : ${demandesCount} demande(s) existent pour cette prestation. Utilisez « Masquer » à la place.`
+                                                                    : 'Suppression refusée : une version a déjà été publiée. Utilisez « Masquer » à la place.';
+
+                                                            if (isDeletable) {
+                                                                return (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="pret-btn small ghost"
+                                                                        title="Supprimer définitivement cette prestation"
+                                                                        onClick={() => setDeleteTarget(p)}
+                                                                    >
+                                                                        <PretIcon name="trash" size={13} />
+                                                                    </button>
+                                                                );
+                                                            }
+
+                                                            return (
+                                                                <button
+                                                                    type="button"
+                                                                    className="pret-btn small ghost"
+                                                                    disabled
+                                                                    title={deleteBlockedReason}
+                                                                    style={{ opacity: 0.45, cursor: 'not-allowed' }}
+                                                                >
+                                                                    <PretIcon name="trash" size={13} />
+                                                                </button>
+                                                            );
+                                                        })()}
                                                     </>
                                                 )}
                                             </div>

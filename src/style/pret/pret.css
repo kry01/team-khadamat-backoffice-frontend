@@ -1582,6 +1582,9 @@
 }
 
 .pret-tab-save-bar {
+  position: sticky;
+  bottom: -42px;
+  z-index: 20;
   margin-top: 16px;
   padding: 14px 18px;
   background: #fff;
@@ -1592,7 +1595,7 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  box-shadow: 0 2px 10px rgba(3, 76, 102, 0.05);
+  box-shadow: 0 -4px 18px rgba(3, 76, 102, 0.1), 0 4px 12px rgba(3, 76, 102, 0.08);
 }
 
 /* Request Detail Page — Clean Columned Layout */

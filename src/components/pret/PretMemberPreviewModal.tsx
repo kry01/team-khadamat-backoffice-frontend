@@ -78,16 +78,28 @@ export const PretMemberPreviewModal: React.FC<PretMemberPreviewModalProps> = ({
         return true;
     };
 
+    const activeRangeIdx = useMemo(() => {
+        if (!activeRange) return -1;
+        return ranges.indexOf(activeRange);
+    }, [ranges, activeRange]);
+
     const matchingRepayment = useMemo(() => {
         if (resolvedKind === 'DON') return null;
         const list = config.repaymentOptions || [];
+        const linked = list.filter(
+            (o) =>
+                (activeRangeIdx >= 0 && o.rangeIndex === activeRangeIdx) ||
+                (activeRange?.id != null && o.rangeId === activeRange.id)
+        );
+        const globals = list.filter((o) => o.rangeIndex == null && o.rangeId == null);
+        const pool = linked.length > 0 ? linked : globals.length > 0 ? globals : list;
         return (
-            list.find((o) => o.beneficiaryType === simPopulation) ||
-            list.find((o) => o.beneficiaryType === 'ALL') ||
-            list[0] ||
+            pool.find((o) => o.beneficiaryType === simPopulation) ||
+            pool.find((o) => o.beneficiaryType === 'ALL') ||
+            pool[0] ||
             null
         );
-    }, [config.repaymentOptions, simPopulation, resolvedKind]);
+    }, [config.repaymentOptions, simPopulation, resolvedKind, activeRange, activeRangeIdx]);
 
     const minInst = matchingRepayment ? Math.max(1, matchingRepayment.minInstalments) : 1;
     const maxInst = matchingRepayment ? Math.max(minInst, matchingRepayment.maxInstalments) : 12;
