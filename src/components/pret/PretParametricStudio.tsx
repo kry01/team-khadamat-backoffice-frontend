@@ -39,6 +39,7 @@ import {
     nextIncrementedCode,
     parseNonNegativeInt,
     preventNegativeKeyDown,
+    resolveEffectiveBudgetForRange,
     sanitizeNonNegativeString,
     validateParametricConfig,
 } from './pretInputUtils';
@@ -95,7 +96,7 @@ const FALLBACK_CHARGE_TYPES: PretReferentielItem[] = [
 const STEP_TYPES = [
     { value: 'RIB_VALIDATION', label: 'Validation / Saisie du RIB adhérent' },
     { value: 'CONTACT_VALIDATION', label: 'Validation coordonnées personnelles & échelle' },
-    { value: 'NOTARY_VALIDATION', label: 'Saisie coordonnées & RIB du notaire' },
+    { value: 'NOTARY_VALIDATION', label: 'Notaire (scan RIB / engagement — saisie RIB par gestionnaire)' },
     { value: 'AMOUNT_CHOICE', label: 'Choix du montant (selon paliers / échelle)' },
     { value: 'DURATION_CHOICE', label: 'Choix de la durée / nombre d’échéances' },
     { value: 'AMOUNT_DURATION', label: 'Choix groupé Montant + Durée' },
@@ -466,6 +467,8 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
     const [addModal, setAddModal] = useState<AddModalState | null>(null);
     const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
     const [durationUnitOverrides, setDurationUnitOverrides] = useState<Record<string, 'YEARS' | 'MONTHS'>>({});
+    const [repaymentInstModeOverrides, setRepaymentInstModeOverrides] = useState<Record<string, 'RANGE' | 'FIXED'>>({});
+    const [modalRepaymentInstMode, setModalRepaymentInstMode] = useState<'RANGE' | 'FIXED'>('RANGE');
 
     useEffect(() => {
         let mounted = true;
@@ -509,6 +512,340 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
     const getLinkedValuesForRule = (ruleTypeCode: string): PretReferentielItem[] => {
         const found = (catalog?.eligibilityRuleTypes || []).find((r) => r.code === ruleTypeCode);
         return (found?.linkedValues || []).filter((v) => v.active);
+    };
+
+    const computeAutoMaxInstalments = (
+        ranges: PretRangeItem[],
+        beneficiaryType: string,
+        mode: string,
+        frequency: string,
+        linkedRangeIndex?: number | null
+    ): number | null => {
+        const pop = (beneficiaryType || 'ALL').toUpperCase();
+        const freqUpper = (frequency || '').toUpperCase();
+        const isMonthly =
+            freqUpper === 'MONTHLY'
+                ? true
+                : freqUpper === 'BIMONTHLY'
+                ? false
+                : (mode || '').toUpperCase() === 'SALAIRE' || (mode || '').toUpperCase() === 'PENSION';
+
+        if (linkedRangeIndex != null && linkedRangeIndex >= 0 && linkedRangeIndex < (ranges || []).length) {
+            const linked = ranges[linkedRangeIndex];
+            if (linked && (linked.benefitKind || 'PRET').toUpperCase() !== 'DON') {
+                if (linked.maxYears != null && linked.maxYears > 0) {
+                    return isMonthly ? linked.maxYears * 12 : linked.maxYears * 6;
+                }
+                if (linked.maxMonths != null && linked.maxMonths > 0) {
+                    return isMonthly ? linked.maxMonths : Math.max(1, Math.floor(linked.maxMonths / 2));
+                }
+            }
+            return null;
+        }
+
+        const pretRanges = (ranges || []).filter(
+            (r) =>
+                (r.benefitKind || 'PRET').toUpperCase() !== 'DON' &&
+                ((r.maxYears != null && r.maxYears > 0) || (r.maxMonths != null && r.maxMonths > 0))
+        );
+        if (pretRanges.length === 0) return null;
+
+        const exactMatches = pretRanges.filter((r) => (r.beneficiaryType || 'ALL').toUpperCase() === pop);
+        const allMatches = pretRanges.filter((r) => (r.beneficiaryType || 'ALL').toUpperCase() === 'ALL');
+        const candidates = exactMatches.length > 0 ? exactMatches : allMatches.length > 0 ? allMatches : pretRanges;
+
+        let best = 0;
+        for (const r of candidates) {
+            let count = 0;
+            if (r.maxYears != null && r.maxYears > 0) {
+                count = isMonthly ? r.maxYears * 12 : r.maxYears * 6;
+            } else if (r.maxMonths != null && r.maxMonths > 0) {
+                count = isMonthly ? r.maxMonths : Math.max(1, Math.floor(r.maxMonths / 2));
+            }
+            if (count > best) best = count;
+        }
+        return best > 0 ? best : null;
+    };
+
+    const formatFormulaOptionLabel = (r: PretRangeItem, idx: number): string => {
+        const name = r.label?.trim() || `Formule #${idx + 1}`;
+        const gradePart =
+            r.minGrade != null || r.maxGrade != null
+                ? ` · Échelle ${r.minGrade ?? 'min'}–${r.maxGrade ?? 'max'}`
+                : '';
+        const amtPart =
+            (r.calculationMode || 'RANGE').toUpperCase() === 'FIXED'
+                ? ` · ${formatDh(r.minAmount)}`
+                : ` · ${formatDh(r.minAmount)}–${formatDh(r.maxAmount)}`;
+        return `${name}${gradePart}${amtPart}`;
+    };
+
+    const syncRepaymentOptionsWithRanges = (
+        nextRanges: PretRangeItem[],
+        currentOptions: PretRepaymentItem[],
+        editedRangePop?: string
+    ): PretRepaymentItem[] => {
+        const editedPop = (editedRangePop || 'ALL').toUpperCase();
+        return currentOptions.map((opt) => {
+            const optPop = (opt.beneficiaryType || 'ALL').toUpperCase();
+            if (opt.rangeIndex == null && editedPop !== 'ALL' && optPop !== 'ALL' && optPop !== editedPop) {
+                return opt;
+            }
+            const autoMax = computeAutoMaxInstalments(
+                nextRanges,
+                opt.beneficiaryType,
+                opt.mode,
+                opt.frequency,
+                opt.rangeIndex
+            );
+            if (autoMax == null) return opt;
+            return {
+                ...opt,
+                minInstalments: 1,
+                maxInstalments: autoMax,
+            };
+        });
+    };
+
+    const isCmrChargeType = (ct: { code: string; label?: string }) =>
+        ct.code.toUpperCase().includes('CMR') || (ct.label || '').toUpperCase().includes('CMR');
+
+    const getChargeTypesForBeneficiary = (beneficiaryType?: string | null) => {
+        const pop = (beneficiaryType || 'ALL').toUpperCase();
+        if (pop === 'RETIRED') {
+            const cmrOnly = activeChargeTypes.filter(isCmrChargeType);
+            return cmrOnly.length > 0 ? cmrOnly : activeChargeTypes;
+        }
+        if (pop === 'ACTIVE') {
+            const nonCmr = activeChargeTypes.filter((ct) => !isCmrChargeType(ct));
+            return nonCmr.length > 0 ? nonCmr : activeChargeTypes;
+        }
+        return activeChargeTypes;
+    };
+
+    const resolveChargeTypeForBeneficiary = (beneficiaryType: string, currentChargeType?: string | null): string => {
+        const allowed = getChargeTypesForBeneficiary(beneficiaryType);
+        if (currentChargeType && allowed.some((ct) => ct.code === currentChargeType)) {
+            return currentChargeType;
+        }
+        return allowed[0]?.code || currentChargeType || 'FRAIS_DOSSIER';
+    };
+
+    const CHARGE_CONDITION_FIELDS = [
+        { value: 'NONE', label: 'Tous les dossiers (aucune condition)' },
+        { value: 'DURATION_YEARS', label: 'Durée de remboursement (années)' },
+        { value: 'DURATION_MONTHS', label: 'Durée de remboursement (mois)' },
+        { value: 'INSTALMENTS', label: 'Nombre d’échéances choisi' },
+        { value: 'AMOUNT', label: 'Montant demandé (DH)' },
+        { value: 'GRADE', label: 'Échelle de l’adhérent' },
+        { value: 'REPAYMENT_MODE', label: 'Mode de prélèvement' },
+    ];
+
+    const CHARGE_NUMERIC_OPS = [
+        { value: 'BETWEEN', label: 'Compris entre (inclus)' },
+        { value: 'GT', label: 'Supérieur à (>)' },
+        { value: 'GTE', label: 'Supérieur ou égal à (≥)' },
+        { value: 'LT', label: 'Inférieur à (<)' },
+        { value: 'LTE', label: 'Inférieur ou égal à (≤)' },
+        { value: 'EQ', label: 'Égal à (=)' },
+    ];
+
+    const renderChargeConditionControls = (
+        charge: PretChargeItem,
+        disabled: boolean,
+        onPatch: (patch: Partial<PretChargeItem>) => void
+    ) => {
+        const field = (charge.conditionField || 'NONE').toUpperCase();
+        const op = (charge.conditionOperator || (field === 'REPAYMENT_MODE' ? 'EQ' : 'BETWEEN')).toUpperCase();
+        const fieldLabel =
+            CHARGE_CONDITION_FIELDS.find((f) => f.value === field)?.label || field;
+        const unit =
+            field === 'DURATION_YEARS'
+                ? 'ans'
+                : field === 'DURATION_MONTHS'
+                ? 'mois'
+                : field === 'AMOUNT'
+                ? 'DH'
+                : field === 'INSTALMENTS'
+                ? 'échéances'
+                : '';
+
+        const summary =
+            field === 'NONE'
+                ? 'Applicable à tous les dossiers'
+                : op === 'BETWEEN'
+                ? `Appliquée si ${fieldLabel} compris entre ${charge.conditionValue || '?'} et ${charge.conditionValueMax || '?'} ${unit} inclus`
+                : `Appliquée si ${fieldLabel} ${
+                      op === 'GT'
+                          ? '>'
+                          : op === 'GTE'
+                          ? '≥'
+                          : op === 'LT'
+                          ? '<'
+                          : op === 'LTE'
+                          ? '≤'
+                          : op === 'NEQ'
+                          ? '≠'
+                          : '='
+                  } ${charge.conditionValue || '?'} ${unit}`;
+
+        return (
+            <div
+                style={{
+                    padding: '10px 14px',
+                    borderRadius: 10,
+                    background: '#f8fafc',
+                    border: '1px solid var(--line)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                }}
+            >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                    <strong style={{ fontSize: 12.5, color: 'var(--fos-navy)' }}>
+                        Condition d’application (optionnelle)
+                    </strong>
+                </div>
+                <div className="pret-formgrid">
+                    <div className="pret-field">
+                        <label>Critère du dossier</label>
+                        <select
+                            value={field}
+                            disabled={disabled}
+                            onChange={(e) => {
+                                const nextF = e.target.value;
+                                if (nextF === 'NONE') {
+                                    onPatch({
+                                        conditionField: null,
+                                        conditionOperator: null,
+                                        conditionValue: null,
+                                        conditionValueMax: null,
+                                    });
+                                } else {
+                                    onPatch({
+                                        conditionField: nextF,
+                                        conditionOperator: nextF === 'REPAYMENT_MODE' ? 'EQ' : 'BETWEEN',
+                                        conditionValue: nextF === 'REPAYMENT_MODE' ? 'PRIME' : '',
+                                        conditionValueMax: '',
+                                    });
+                                }
+                            }}
+                        >
+                            {CHARGE_CONDITION_FIELDS.map((f) => (
+                                <option key={f.value} value={f.value}>
+                                    {f.label}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+
+                    {field !== 'NONE' && (
+                        <>
+                            <div className="pret-field">
+                                <label>Opérateur</label>
+                                <select
+                                    value={op}
+                                    disabled={disabled}
+                                    onChange={(e) =>
+                                        onPatch({
+                                            conditionOperator: e.target.value,
+                                            conditionValueMax:
+                                                e.target.value === 'BETWEEN' ? charge.conditionValueMax || '' : null,
+                                        })
+                                    }
+                                >
+                                    {field === 'REPAYMENT_MODE' ? (
+                                        <>
+                                            <option value="EQ">Égal à (=)</option>
+                                            <option value="NEQ">Différent de (≠)</option>
+                                        </>
+                                    ) : (
+                                        CHARGE_NUMERIC_OPS.map((o) => (
+                                            <option key={o.value} value={o.value}>
+                                                {o.label}
+                                            </option>
+                                        ))
+                                    )}
+                                </select>
+                            </div>
+
+                            {field === 'REPAYMENT_MODE' ? (
+                                <div className="pret-field">
+                                    <label>Mode de prélèvement</label>
+                                    <select
+                                        value={charge.conditionValue || 'PRIME'}
+                                        disabled={disabled}
+                                        onChange={(e) => onPatch({ conditionValue: e.target.value })}
+                                    >
+                                        <option value="PRIME">PRIME</option>
+                                        <option value="SALAIRE">SALAIRE</option>
+                                        <option value="PENSION">PENSION</option>
+                                    </select>
+                                </div>
+                            ) : op === 'BETWEEN' ? (
+                                <>
+                                    <div className="pret-field">
+                                        <label>Valeur min ({unit || 'val'}) *</label>
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            step="any"
+                                            placeholder="Ex. 5"
+                                            disabled={disabled}
+                                            onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                            value={charge.conditionValue || ''}
+                                            onChange={(e) =>
+                                                onPatch({
+                                                    conditionValue: sanitizeNonNegativeString(e.target.value, true),
+                                                })
+                                            }
+                                        />
+                                    </div>
+                                    <div className="pret-field">
+                                        <label>Valeur max ({unit || 'val'}) *</label>
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            step="any"
+                                            placeholder="Ex. 10"
+                                            disabled={disabled}
+                                            onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                            value={charge.conditionValueMax || ''}
+                                            onChange={(e) =>
+                                                onPatch({
+                                                    conditionValueMax: sanitizeNonNegativeString(e.target.value, true),
+                                                })
+                                            }
+                                        />
+                                    </div>
+                                </>
+                            ) : (
+                                <div className="pret-field">
+                                    <label>Valeur de référence ({unit || 'val'}) *</label>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        step="any"
+                                        placeholder="Ex. 10"
+                                        disabled={disabled}
+                                        onKeyDown={(e) => preventNegativeKeyDown(e, true)}
+                                        value={charge.conditionValue || ''}
+                                        onChange={(e) =>
+                                            onPatch({
+                                                conditionValue: sanitizeNonNegativeString(e.target.value, true),
+                                            })
+                                        }
+                                    />
+                                </div>
+                            )}
+                        </>
+                    )}
+                </div>
+                <div style={{ fontSize: 12.5, color: 'var(--muted)', paddingTop: 2 }}>
+                    {summary.trim()}
+                </div>
+            </div>
+        );
     };
 
     const moveItem = <T,>(arr: T[], index: number, delta: number): T[] => {
@@ -582,6 +919,7 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                 const maxA = Number(addModal.draft.maxAmount || 0);
                 const stepA = Number(addModal.draft.stepAmount || 0);
                 const pct = Number(addModal.draft.percentageRate || 0);
+                const effDraftBudget = resolveEffectiveBudgetForRange(config, addModal.draft);
                 if (calcMode === 'PERCENTAGE') {
                     if (pct <= 0 || pct > 100) {
                         toast.warning('Pourcentage invalide', 'Le pourcentage doit être compris entre 0 et 100 %.');
@@ -592,9 +930,40 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                         toast.warning('Montant fixe invalide', 'Le montant fixe doit être supérieur à 0 DH.');
                         return;
                     }
-                } else if (minA < 0 || maxA < minA || stepA <= 0) {
-                    toast.warning('Plage invalide', 'Vérifiez que Montant max ≥ Montant min ≥ 0 et Palier > 0.');
-                    return;
+                    if (effDraftBudget != null && minA > effDraftBudget) {
+                        toast.warning(
+                            'Budget dépassé',
+                            `Le montant fixe (${formatDh(minA)}) ne peut pas dépasser le budget alloué (${formatDh(effDraftBudget)}).`
+                        );
+                        return;
+                    }
+                } else {
+                    const spread = maxA - minA;
+                    if (minA < 0 || maxA < minA || stepA <= 0) {
+                        toast.warning('Plage invalide', 'Vérifiez que Montant max ≥ Montant min ≥ 0 et Palier > 0.');
+                        return;
+                    }
+                    if (spread > 0 && stepA > spread) {
+                        toast.warning(
+                            'Palier invalide',
+                            `Le palier (${formatDh(stepA)}) ne peut pas dépasser l’écart entre montant max et min (${formatDh(spread)}).`
+                        );
+                        return;
+                    }
+                    if (spread > 0 && Math.abs(spread % stepA) > 0.001 && Math.abs((spread % stepA) - stepA) > 0.001) {
+                        toast.warning(
+                            'Palier invalide',
+                            `Le palier (${formatDh(stepA)}) doit diviser exactement l’écart entre min et max (${formatDh(spread)}).`
+                        );
+                        return;
+                    }
+                    if (effDraftBudget != null && maxA > effDraftBudget) {
+                        toast.warning(
+                            'Budget dépassé',
+                            `Le montant maximal (${formatDh(maxA)}) ne peut pas dépasser le budget alloué (${formatDh(effDraftBudget)}).`
+                        );
+                        return;
+                    }
                 }
                 if (
                     addModal.draft.minGrade != null &&
@@ -610,23 +979,57 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                     stepAmount: calcMode === 'RANGE' ? addModal.draft.stepAmount : '0',
                     displayOrder: 1,
                 };
+                const nextRanges = [normalizedDraft, ...config.amountRanges].map((r, i) => ({
+                    ...r,
+                    displayOrder: i + 1,
+                }));
                 onChange({
                     ...config,
-                    amountRanges: [normalizedDraft, ...config.amountRanges].map((r, i) => ({
-                        ...r,
-                        displayOrder: i + 1,
-                    })),
+                    amountRanges: nextRanges,
+                    repaymentOptions: isDonRange
+                        ? config.repaymentOptions
+                        : syncRepaymentOptionsWithRanges(
+                              nextRanges,
+                              config.repaymentOptions,
+                              normalizedDraft.beneficiaryType
+                          ),
                 });
                 toast.success('Formule ajoutée', `« ${addModal.draft.label} » ajoutée.`);
                 break;
             }
-            case 'repayment':
+            case 'repayment': {
+                if (addModal.draft.minInstalments < 1 || addModal.draft.maxInstalments < 1) {
+                    toast.warning('Échéances invalides', 'Veuillez saisir un nombre d’échéances valide (≥ 1).');
+                    return;
+                }
+                if (modalRepaymentInstMode === 'RANGE' && addModal.draft.maxInstalments <= addModal.draft.minInstalments) {
+                    toast.warning(
+                        'Échéances invalides',
+                        `L’échéance maximale (${addModal.draft.maxInstalments}) doit être supérieure à l’échéance minimale (${addModal.draft.minInstalments}).`
+                    );
+                    return;
+                }
+                const draftCeiling = computeAutoMaxInstalments(
+                    config.amountRanges,
+                    addModal.draft.beneficiaryType,
+                    addModal.draft.mode,
+                    addModal.draft.frequency,
+                    addModal.draft.rangeIndex
+                );
+                if (draftCeiling != null && addModal.draft.maxInstalments > draftCeiling) {
+                    toast.warning(
+                        'Plafond dépassé',
+                        `L’échéance maximale (${addModal.draft.maxInstalments}) ne peut pas dépasser le plafond issu de la durée maximale (${draftCeiling} échéances).`
+                    );
+                    return;
+                }
                 onChange({ ...config, repaymentOptions: [addModal.draft, ...config.repaymentOptions] });
                 toast.success(
                     'Option de remboursement ajoutée',
                     `${addModal.draft.beneficiaryType} · ${addModal.draft.mode}`
                 );
                 break;
+            }
             case 'charge':
                 onChange({ ...config, charges: [addModal.draft, ...config.charges] });
                 toast.success('Charge ajoutée', `« ${addModal.draft.description || addModal.draft.chargeType} » ajoutée.`);
@@ -1255,6 +1658,28 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                             </span>
                                         </div>
                                     )}
+                                <div className="pret-field">
+                                    <label>Saisie du RIB du notaire (Gestionnaire métier)</label>
+                                    <select
+                                        value={(config.notaryRibPhase || 'NONE').toUpperCase()}
+                                        disabled={!canWrite}
+                                        onChange={(e) =>
+                                            onChange({ ...config, notaryRibPhase: e.target.value })
+                                        }
+                                    >
+                                        <option value="NONE">Non requis (sans notaire)</option>
+                                        <option value="CREATION">
+                                            Dès la création de la demande (scan RIB / engagement joint)
+                                        </option>
+                                        <option value="COMPLEMENT">
+                                            Lors de la phase de complément du dossier (documents physiques)
+                                        </option>
+                                    </select>
+                                    <span className="pret-format-hint">
+                                        L’adhérent ne saisit jamais le RIB du notaire : il joint uniquement le scan ou
+                                        les pièces physiques ; le gestionnaire métier saisit le RIB à l’étape choisie.
+                                    </span>
+                                </div>
                                 {(config.nature || 'PRET').toUpperCase() !== 'DON' && (
                                     <div className="pret-field">
                                         <label>Taux d’intérêt annuel (%)</label>
@@ -2275,6 +2700,17 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                     {r.minAmount && (
                                                         <span className="pret-format-hint">{formatDh(r.minAmount)}</span>
                                                     )}
+                                                    {(() => {
+                                                        const effB = resolveEffectiveBudgetForRange(config, r);
+                                                        if (effB != null && Number(r.minAmount || 0) > effB) {
+                                                            return (
+                                                                <span style={{ color: 'var(--danger)', fontSize: 12, fontWeight: 500 }}>
+                                                                    Ne peut pas dépasser le budget alloué ({formatDh(effB)}).
+                                                                </span>
+                                                            );
+                                                        }
+                                                        return null;
+                                                    })()}
                                                 </div>
                                             ) : (
                                                 <>
@@ -2319,6 +2755,17 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                         {r.maxAmount && (
                                                             <span className="pret-format-hint">{formatDh(r.maxAmount)}</span>
                                                         )}
+                                                        {(() => {
+                                                            const effB = resolveEffectiveBudgetForRange(config, r);
+                                                            if (effB != null && Number(r.maxAmount || 0) > effB) {
+                                                                return (
+                                                                    <span style={{ color: 'var(--danger)', fontSize: 12, fontWeight: 500 }}>
+                                                                        Ne peut pas dépasser le budget alloué ({formatDh(effB)}).
+                                                                    </span>
+                                                                );
+                                                            }
+                                                            return null;
+                                                        })()}
                                                     </div>
                                                     <div className="pret-field">
                                                         <label>Palier (DH) *</label>
@@ -2340,6 +2787,32 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                         {r.stepAmount && (
                                                             <span className="pret-format-hint">{formatDh(r.stepAmount)}</span>
                                                         )}
+                                                        {(() => {
+                                                            const minN = Number(r.minAmount || 0);
+                                                            const maxN = Number(r.maxAmount || 0);
+                                                            const stepN = Number(r.stepAmount || 0);
+                                                            const spread = maxN - minN;
+                                                            if (stepN > 0 && spread > 0 && stepN > spread) {
+                                                                return (
+                                                                    <span style={{ color: 'var(--danger)', fontSize: 12, fontWeight: 500 }}>
+                                                                        Ne peut pas dépasser l’écart max − min ({formatDh(spread)}).
+                                                                    </span>
+                                                                );
+                                                            }
+                                                            if (
+                                                                stepN > 0 &&
+                                                                spread > 0 &&
+                                                                Math.abs(spread % stepN) > 0.001 &&
+                                                                Math.abs((spread % stepN) - stepN) > 0.001
+                                                            ) {
+                                                                return (
+                                                                    <span style={{ color: 'var(--danger)', fontSize: 12, fontWeight: 500 }}>
+                                                                        Doit diviser exactement l’écart ({formatDh(spread)}).
+                                                                    </span>
+                                                                );
+                                                            }
+                                                            return null;
+                                                        })()}
                                                     </div>
                                                 </>
                                             )}
@@ -2367,7 +2840,15 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                                             maxMonths: null,
                                                                             maxYears: r.maxYears ?? 2,
                                                                         };
-                                                                        onChange({ ...config, amountRanges: next });
+                                                                        onChange({
+                                                                            ...config,
+                                                                            amountRanges: next,
+                                                                            repaymentOptions: syncRepaymentOptionsWithRanges(
+                                                                                next,
+                                                                                config.repaymentOptions,
+                                                                                r.beneficiaryType
+                                                                            ),
+                                                                        });
                                                                     }}
                                                                 />
                                                                 <span>Par années</span>
@@ -2386,7 +2867,15 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                                             maxYears: null,
                                                                             maxMonths: r.maxMonths ?? 10,
                                                                         };
-                                                                        onChange({ ...config, amountRanges: next });
+                                                                        onChange({
+                                                                            ...config,
+                                                                            amountRanges: next,
+                                                                            repaymentOptions: syncRepaymentOptionsWithRanges(
+                                                                                next,
+                                                                                config.repaymentOptions,
+                                                                                r.beneficiaryType
+                                                                            ),
+                                                                        });
                                                                     }}
                                                                 />
                                                                 <span>Par mois</span>
@@ -2408,7 +2897,15 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                                             maxYears: parseNonNegativeInt(e.target.value, 1),
                                                                             maxMonths: null,
                                                                         };
-                                                                        onChange({ ...config, amountRanges: next });
+                                                                        onChange({
+                                                                            ...config,
+                                                                            amountRanges: next,
+                                                                            repaymentOptions: syncRepaymentOptionsWithRanges(
+                                                                                next,
+                                                                                config.repaymentOptions,
+                                                                                r.beneficiaryType
+                                                                            ),
+                                                                        });
                                                                     }}
                                                                 />
                                                             ) : (
@@ -2426,7 +2923,15 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                                             maxMonths: parseNonNegativeInt(e.target.value, 1),
                                                                             maxYears: null,
                                                                         };
-                                                                        onChange({ ...config, amountRanges: next });
+                                                                        onChange({
+                                                                            ...config,
+                                                                            amountRanges: next,
+                                                                            repaymentOptions: syncRepaymentOptionsWithRanges(
+                                                                                next,
+                                                                                config.repaymentOptions,
+                                                                                r.beneficiaryType
+                                                                            ),
+                                                                        });
                                                                     }}
                                                                 />
                                                             )}
@@ -2587,18 +3092,26 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                         <button
                                             type="button"
                                             className="pret-btn small"
-                                            onClick={() =>
+                                            onClick={() => {
+                                                const autoMax =
+                                                    computeAutoMaxInstalments(
+                                                        config.amountRanges,
+                                                        'ACTIVE',
+                                                        'PRIME',
+                                                        'BIMONTHLY'
+                                                    ) ?? 18;
+                                                setModalRepaymentInstMode('RANGE');
                                                 setAddModal({
                                                     type: 'repayment',
                                                     draft: {
                                                         beneficiaryType: 'ACTIVE',
                                                         mode: 'PRIME',
                                                         minInstalments: 1,
-                                                        maxInstalments: 18,
+                                                        maxInstalments: autoMax,
                                                         frequency: 'BIMONTHLY',
                                                     },
-                                                })
-                                            }
+                                                });
+                                            }}
                                         >
                                             <PretIcon name="plus" size={14} /> Ajouter une option
                                         </button>
@@ -2614,12 +3127,79 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                             ) : (
                                 <div className="pret-stack">
                                     {config.repaymentOptions.map((o, idx) => {
-                                        const isFixedInst = o.minInstalments === o.maxInstalments;
+                                        const repModeKey = o.id != null ? `id_${o.id}` : `idx_${idx}`;
+                                        const instMode: 'RANGE' | 'FIXED' =
+                                            repaymentInstModeOverrides[repModeKey] ??
+                                            (o.minInstalments === o.maxInstalments ? 'FIXED' : 'RANGE');
+                                        const isFixedInst = instMode === 'FIXED';
                                         const isRetiredPop = o.beneficiaryType === 'RETIRED';
                                         const isActivePop = o.beneficiaryType === 'ACTIVE';
+                                        const durationCeiling = computeAutoMaxInstalments(
+                                            config.amountRanges,
+                                            o.beneficiaryType,
+                                            o.mode,
+                                            o.frequency,
+                                            o.rangeIndex
+                                        );
+                                        const rangeInstError = !isFixedInst
+                                            ? o.maxInstalments < 1
+                                                ? 'Veuillez saisir un nombre maximal d’échéances.'
+                                                : o.minInstalments < 1
+                                                ? 'Veuillez saisir un nombre minimal d’échéances (≥ 1).'
+                                                : o.maxInstalments <= o.minInstalments
+                                                ? `L’échéance maximale (${o.maxInstalments}) doit être supérieure à l’échéance minimale (${o.minInstalments}).`
+                                                : durationCeiling != null && o.maxInstalments > durationCeiling
+                                                ? `L’échéance maximale (${o.maxInstalments}) ne peut pas dépasser le plafond issu de la durée maximale (${durationCeiling} échéances).`
+                                                : null
+                                            : o.maxInstalments < 1
+                                            ? 'Veuillez saisir un nombre d’échéances fixe (≥ 1).'
+                                            : durationCeiling != null && o.maxInstalments > durationCeiling
+                                            ? `Le nombre d’échéances fixe (${o.maxInstalments}) ne peut pas dépasser le plafond issu de la durée maximale (${durationCeiling} échéances).`
+                                            : null;
                                         return (
                                         <div key={idx} className="pret-soft-block" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                                             <div className="pret-formgrid">
+                                                <div className="pret-field full">
+                                                    <label>Formule / Plage de montant associée</label>
+                                                    <select
+                                                        value={o.rangeIndex != null ? String(o.rangeIndex) : ''}
+                                                        disabled={!canWrite}
+                                                        onChange={(e) => {
+                                                            const raw = e.target.value;
+                                                            const rIdx = raw === '' ? null : Number(raw);
+                                                            const linked = rIdx != null ? config.amountRanges[rIdx] : null;
+                                                            const autoMax = computeAutoMaxInstalments(
+                                                                config.amountRanges,
+                                                                o.beneficiaryType,
+                                                                o.mode,
+                                                                o.frequency,
+                                                                rIdx
+                                                            );
+                                                            const next = [...config.repaymentOptions];
+                                                            next[idx] = {
+                                                                ...o,
+                                                                rangeIndex: rIdx,
+                                                                rangeId: linked?.id ?? null,
+                                                                minGrade: linked?.minGrade ?? null,
+                                                                maxGrade: linked?.maxGrade ?? null,
+                                                                amountCap: linked?.maxAmount ?? null,
+                                                                ...(autoMax != null
+                                                                    ? { minInstalments: 1, maxInstalments: autoMax }
+                                                                    : {}),
+                                                            };
+                                                            onChange({ ...config, repaymentOptions: next });
+                                                        }}
+                                                    >
+                                                        <option value="">Toutes les formules (option globale)</option>
+                                                        {config.amountRanges.map((rg, rgIdx) =>
+                                                            (rg.benefitKind || 'PRET').toUpperCase() === 'DON' ? null : (
+                                                                <option key={rgIdx} value={String(rgIdx)}>
+                                                                    {formatFormulaOptionLabel(rg, rgIdx)}
+                                                                </option>
+                                                            )
+                                                        )}
+                                                    </select>
+                                                </div>
                                                 <div className="pret-field">
                                                     <label>Population</label>
                                                     <select
@@ -2637,11 +3217,21 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                                 nextMode = 'PRIME';
                                                                 nextFreq = 'BIMONTHLY';
                                                             }
+                                                            const autoMax = computeAutoMaxInstalments(
+                                                                config.amountRanges,
+                                                                pop,
+                                                                nextMode,
+                                                                nextFreq,
+                                                                o.rangeIndex
+                                                            );
                                                             next[idx] = {
                                                                 ...o,
                                                                 beneficiaryType: pop,
                                                                 mode: nextMode,
                                                                 frequency: nextFreq,
+                                                                ...(autoMax != null
+                                                                    ? { minInstalments: 1, maxInstalments: autoMax }
+                                                                    : {}),
                                                             };
                                                             onChange({ ...config, repaymentOptions: next });
                                                         }}
@@ -2658,14 +3248,25 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                         disabled={!canWrite || isRetiredPop}
                                                         onChange={(e) => {
                                                             const m = e.target.value;
+                                                            const nextFreq =
+                                                                m === 'SALAIRE' || m === 'PENSION'
+                                                                    ? 'MONTHLY'
+                                                                    : 'BIMONTHLY';
+                                                            const autoMax = computeAutoMaxInstalments(
+                                                                config.amountRanges,
+                                                                o.beneficiaryType,
+                                                                m,
+                                                                nextFreq,
+                                                                o.rangeIndex
+                                                            );
                                                             const next = [...config.repaymentOptions];
                                                             next[idx] = {
                                                                 ...o,
                                                                 mode: m,
-                                                                frequency:
-                                                                    m === 'SALAIRE' || m === 'PENSION'
-                                                                        ? 'MONTHLY'
-                                                                        : 'BIMONTHLY',
+                                                                frequency: nextFreq,
+                                                                ...(autoMax != null
+                                                                    ? { minInstalments: 1, maxInstalments: autoMax }
+                                                                    : {}),
                                                             };
                                                             onChange({ ...config, repaymentOptions: next });
                                                         }}
@@ -2692,8 +3293,22 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                         value={o.frequency}
                                                         disabled={!canWrite}
                                                         onChange={(e) => {
+                                                            const nextFreq = e.target.value;
+                                                            const autoMax = computeAutoMaxInstalments(
+                                                                config.amountRanges,
+                                                                o.beneficiaryType,
+                                                                o.mode,
+                                                                nextFreq,
+                                                                o.rangeIndex
+                                                            );
                                                             const next = [...config.repaymentOptions];
-                                                            next[idx] = { ...o, frequency: e.target.value };
+                                                            next[idx] = {
+                                                                ...o,
+                                                                frequency: nextFreq,
+                                                                ...(autoMax != null
+                                                                    ? { minInstalments: 1, maxInstalments: autoMax }
+                                                                    : {}),
+                                                            };
                                                             onChange({ ...config, repaymentOptions: next });
                                                         }}
                                                     >
@@ -2712,6 +3327,10 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                             checked={!isFixedInst}
                                                             disabled={!canWrite}
                                                             onChange={() => {
+                                                                setRepaymentInstModeOverrides((prev) => ({
+                                                                    ...prev,
+                                                                    [repModeKey]: 'RANGE',
+                                                                }));
                                                                 const next = [...config.repaymentOptions];
                                                                 const maxV = Math.max(2, o.maxInstalments);
                                                                 next[idx] = { ...o, minInstalments: 1, maxInstalments: maxV };
@@ -2727,6 +3346,10 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                             checked={isFixedInst}
                                                             disabled={!canWrite}
                                                             onChange={() => {
+                                                                setRepaymentInstModeOverrides((prev) => ({
+                                                                    ...prev,
+                                                                    [repModeKey]: 'FIXED',
+                                                                }));
                                                                 const next = [...config.repaymentOptions];
                                                                 const fixed = Math.max(1, o.maxInstalments);
                                                                 next[idx] = { ...o, minInstalments: fixed, maxInstalments: fixed };
@@ -2744,11 +3367,15 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                             <input
                                                                 type="number"
                                                                 min={1}
-                                                                value={o.maxInstalments}
+                                                                value={o.maxInstalments > 0 ? o.maxInstalments : ''}
                                                                 disabled={!canWrite}
                                                                 onKeyDown={(e) => preventNegativeKeyDown(e, false)}
                                                                 onChange={(e) => {
-                                                                    const v = parseNonNegativeInt(e.target.value, 1) ?? 1;
+                                                                    setRepaymentInstModeOverrides((prev) => ({
+                                                                        ...prev,
+                                                                        [repModeKey]: 'FIXED',
+                                                                    }));
+                                                                    const v = parseNonNegativeInt(e.target.value, 0) ?? 0;
                                                                     const next = [...config.repaymentOptions];
                                                                     next[idx] = { ...o, minInstalments: v, maxInstalments: v };
                                                                     onChange({ ...config, repaymentOptions: next });
@@ -2762,14 +3389,18 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                                 <input
                                                                     type="number"
                                                                     min={1}
-                                                                    value={o.minInstalments}
+                                                                    value={o.minInstalments > 0 ? o.minInstalments : ''}
                                                                     disabled={!canWrite}
                                                                     onKeyDown={(e) => preventNegativeKeyDown(e, false)}
                                                                     onChange={(e) => {
+                                                                        setRepaymentInstModeOverrides((prev) => ({
+                                                                            ...prev,
+                                                                            [repModeKey]: 'RANGE',
+                                                                        }));
                                                                         const next = [...config.repaymentOptions];
                                                                         next[idx] = {
                                                                             ...o,
-                                                                            minInstalments: parseNonNegativeInt(e.target.value, 1) ?? 1,
+                                                                            minInstalments: parseNonNegativeInt(e.target.value, 0) ?? 0,
                                                                         };
                                                                         onChange({ ...config, repaymentOptions: next });
                                                                     }}
@@ -2780,22 +3411,37 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                                 <input
                                                                     type="number"
                                                                     min={1}
-                                                                    value={o.maxInstalments}
+                                                                    max={durationCeiling ?? undefined}
+                                                                    value={o.maxInstalments > 0 ? o.maxInstalments : ''}
                                                                     disabled={!canWrite}
                                                                     onKeyDown={(e) => preventNegativeKeyDown(e, false)}
                                                                     onChange={(e) => {
+                                                                        setRepaymentInstModeOverrides((prev) => ({
+                                                                            ...prev,
+                                                                            [repModeKey]: 'RANGE',
+                                                                        }));
                                                                         const next = [...config.repaymentOptions];
                                                                         next[idx] = {
                                                                             ...o,
-                                                                            maxInstalments: parseNonNegativeInt(e.target.value, 1) ?? 1,
+                                                                            maxInstalments: parseNonNegativeInt(e.target.value, 0) ?? 0,
                                                                         };
                                                                         onChange({ ...config, repaymentOptions: next });
                                                                     }}
                                                                 />
+                                                                {durationCeiling != null && (
+                                                                    <span className="pret-format-hint">
+                                                                        Plafond selon durée max : {durationCeiling} échéances
+                                                                    </span>
+                                                                )}
                                                             </div>
                                                         </>
                                                     )}
                                                 </div>
+                                                {rangeInstError && (
+                                                    <div style={{ marginTop: 8, fontSize: 12.5, color: 'var(--danger)', fontWeight: 500 }}>
+                                                        {rangeInstError}
+                                                    </div>
+                                                )}
                                             </div>
 
                                             {canWrite && (
@@ -2880,6 +3526,7 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                 <div className="pret-stack">
                                     {config.charges.map((c, idx) => {
                                         const isFixedCharge = Boolean(c.fixedAmount && !c.ratePercent);
+                                        const filteredChargeTypes = getChargeTypesForBeneficiary(c.beneficiaryType);
                                         return (
                                         <div key={idx} className="pret-soft-block" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                                             <div className="pret-formgrid">
@@ -2888,21 +3535,48 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                     <input value={c.code || `CHARGE_${idx + 1}`} disabled />
                                                 </div>
                                                 <div className="pret-field">
+                                                    <label>Applicabilité</label>
+                                                    <select
+                                                        value={c.beneficiaryType || 'ALL'}
+                                                        disabled={!canWrite}
+                                                        onChange={(e) => {
+                                                            const nextPop = e.target.value;
+                                                            const nextChargeType = resolveChargeTypeForBeneficiary(
+                                                                nextPop,
+                                                                c.chargeType
+                                                            );
+                                                            const next = [...config.charges];
+                                                            next[idx] = {
+                                                                ...c,
+                                                                beneficiaryType: nextPop,
+                                                                chargeType: nextChargeType,
+                                                            };
+                                                            onChange({ ...config, charges: next });
+                                                        }}
+                                                    >
+                                                        {getApplicabilityOptions((config.nature || 'PRET').toUpperCase() === 'PRET_DON').map((opt) => (
+                                                            <option key={opt.value} value={opt.value}>
+                                                                {opt.label}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                                <div className="pret-field">
                                                     <label>Type de charge</label>
                                                     <select
-                                                        value={c.chargeType || 'FRAIS_DOSSIER'}
-                                                        disabled={!canWrite}
+                                                        value={c.chargeType || filteredChargeTypes[0]?.code || 'FRAIS_DOSSIER'}
+                                                        disabled={!canWrite || (c.beneficiaryType || '').toUpperCase() === 'RETIRED'}
                                                         onChange={(e) => {
                                                             const next = [...config.charges];
                                                             next[idx] = { ...c, chargeType: e.target.value };
                                                             onChange({ ...config, charges: next });
                                                         }}
                                                     >
-                                                        {!activeChargeTypes.some((ct) => ct.code === c.chargeType) &&
+                                                        {!filteredChargeTypes.some((ct) => ct.code === c.chargeType) &&
                                                             c.chargeType && (
                                                                 <option value={c.chargeType}>{c.chargeType}</option>
                                                             )}
-                                                        {activeChargeTypes.map((ct) => (
+                                                        {filteredChargeTypes.map((ct) => (
                                                             <option key={ct.id} value={ct.code}>
                                                                 {ct.label}
                                                             </option>
@@ -2932,24 +3606,6 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                             onChange({ ...config, charges: next });
                                                         }}
                                                     />
-                                                </div>
-                                                <div className="pret-field">
-                                                    <label>Applicabilité</label>
-                                                    <select
-                                                        value={c.beneficiaryType || 'ALL'}
-                                                        disabled={!canWrite}
-                                                        onChange={(e) => {
-                                                            const next = [...config.charges];
-                                                            next[idx] = { ...c, beneficiaryType: e.target.value };
-                                                            onChange({ ...config, charges: next });
-                                                        }}
-                                                    >
-                                                        {getApplicabilityOptions((config.nature || 'PRET').toUpperCase() === 'PRET_DON').map((opt) => (
-                                                            <option key={opt.value} value={opt.value}>
-                                                                {opt.label}
-                                                            </option>
-                                                        ))}
-                                                    </select>
                                                 </div>
                                             </div>
 
@@ -3047,6 +3703,12 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                     )}
                                                 </div>
                                             </div>
+
+                                            {renderChargeConditionControls(c, !canWrite, (patch) => {
+                                                const next = [...config.charges];
+                                                next[idx] = { ...c, ...patch };
+                                                onChange({ ...config, charges: next });
+                                            })}
                                             {canWrite && (
                                                 <div style={{ textAlign: 'right' }}>
                                                     <button
@@ -3468,12 +4130,27 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                 </div>
                             ) : (
                                 <div className="pret-stack">
-                                    {config.frontSteps.map((s, idx) => (
+                                    {config.frontSteps.map((s, idx) => {
+                                        const isLoanNature = (config.nature || 'PRET').toUpperCase() !== 'DON';
+                                        const isDeductionStep =
+                                            (s.stepType || '').toUpperCase() === 'CONSENT_DEDUCTION';
+                                        const deductionCount = config.frontSteps.filter(
+                                            (fs) => (fs.stepType || '').toUpperCase() === 'CONSENT_DEDUCTION'
+                                        ).length;
+                                        const lockDeductionStep =
+                                            isLoanNature && isDeductionStep && deductionCount <= 1;
+
+                                        return (
                                         <div key={idx} className="pret-soft-block">
                                             <div className="pret-spread" style={{ marginBottom: 12 }}>
-                                                <strong>
-                                                    Étape #{idx + 1} · {s.label || s.code}
-                                                </strong>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                                    <strong>
+                                                        Étape #{idx + 1} · {s.label || s.code}
+                                                    </strong>
+                                                    {lockDeductionStep && (
+                                                        <span className="pret-badge info">Obligatoire (Prêt)</span>
+                                                    )}
+                                                </div>
                                                 {canWrite && (
                                                     <div className="pret-actions">
                                                         <button
@@ -3505,7 +4182,20 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                         <button
                                                             type="button"
                                                             className="pret-btn small danger"
-                                                            onClick={() =>
+                                                            disabled={lockDeductionStep}
+                                                            title={
+                                                                lockDeductionStep
+                                                                    ? 'L’autorisation de prélèvement est obligatoire pour un prêt et ne peut pas être supprimée.'
+                                                                    : undefined
+                                                            }
+                                                            onClick={() => {
+                                                                if (lockDeductionStep) {
+                                                                    toast.error(
+                                                                        'Suppression impossible',
+                                                                        'L’étape « Autorisation de prélèvement » est obligatoire pour un prêt.'
+                                                                    );
+                                                                    return;
+                                                                }
                                                                 askDelete(s.label || s.code, () =>
                                                                     onChange({
                                                                         ...config,
@@ -3513,8 +4203,8 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                                             (_, i) => i !== idx
                                                                         ),
                                                                     })
-                                                                )
-                                                            }
+                                                                );
+                                                            }}
                                                         >
                                                             <PretIcon name="trash" size={13} /> Supprimer
                                                         </button>
@@ -3530,7 +4220,7 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                     <label>Type d’étape *</label>
                                                     <select
                                                         value={s.stepType}
-                                                        disabled={!canWrite}
+                                                        disabled={!canWrite || lockDeductionStep}
                                                         onChange={(e) => {
                                                             const next = [...config.frontSteps];
                                                             next[idx] = { ...s, stepType: e.target.value };
@@ -3614,6 +4304,75 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                         ))}
                                                     </select>
                                                 </div>
+                                                {(s.stepType || '').toUpperCase() === 'NOTARY_VALIDATION' && (
+                                                    <div
+                                                        className="pret-field full"
+                                                        style={{
+                                                            padding: '12px 14px',
+                                                            borderRadius: 10,
+                                                            background: '#f8fafc',
+                                                            border: '1px solid var(--line)',
+                                                        }}
+                                                    >
+                                                        <label style={{ fontWeight: 700, color: 'var(--fos-navy)' }}>
+                                                            Moment de saisie du RIB du notaire (par le gestionnaire métier)
+                                                        </label>
+                                                        <div
+                                                            style={{
+                                                                display: 'flex',
+                                                                flexDirection: 'column',
+                                                                gap: 8,
+                                                                marginTop: 6,
+                                                            }}
+                                                        >
+                                                            <label className="pret-check">
+                                                                <input
+                                                                    type="radio"
+                                                                    name={`notary-phase-step-${idx}`}
+                                                                    checked={
+                                                                        (config.notaryRibPhase || 'CREATION').toUpperCase() !==
+                                                                        'COMPLEMENT'
+                                                                    }
+                                                                    disabled={!canWrite}
+                                                                    onChange={() =>
+                                                                        onChange({
+                                                                            ...config,
+                                                                            notaryRibPhase: 'CREATION',
+                                                                        })
+                                                                    }
+                                                                />
+                                                                <span>
+                                                                    <strong>Dès la création de la demande</strong> — l’adhérent
+                                                                    joint le scan du RIB / engagement notarié ; le gestionnaire
+                                                                    métier saisit le RIB dès la réception.
+                                                                </span>
+                                                            </label>
+                                                            <label className="pret-check">
+                                                                <input
+                                                                    type="radio"
+                                                                    name={`notary-phase-step-${idx}`}
+                                                                    checked={
+                                                                        (config.notaryRibPhase || '').toUpperCase() ===
+                                                                        'COMPLEMENT'
+                                                                    }
+                                                                    disabled={!canWrite}
+                                                                    onChange={() =>
+                                                                        onChange({
+                                                                            ...config,
+                                                                            notaryRibPhase: 'COMPLEMENT',
+                                                                        })
+                                                                    }
+                                                                />
+                                                                <span>
+                                                                    <strong>Lors de la phase de complément du dossier</strong> —
+                                                                    l’adhérent fournit les documents physiques en phase de
+                                                                    complément ; le gestionnaire métier saisit le RIB à cette
+                                                                    étape.
+                                                                </span>
+                                                            </label>
+                                                        </div>
+                                                    </div>
+                                                )}
                                                 {s.stepType?.startsWith('CONSENT_') && (
                                                     <>
                                                         <div className="pret-field">
@@ -3644,7 +4403,8 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                 )}
                                             </div>
                                         </div>
-                                    ))}
+                                        );
+                                    })}
                                 </div>
                             )}
                             </PretCollapsibleSection>
@@ -3768,16 +4528,45 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                         <button
                                                             type="button"
                                                             className="pret-btn small danger"
-                                                            onClick={() =>
+                                                            onClick={() => {
+                                                                const targetCode = (wf.code || '').trim().toUpperCase();
+                                                                const incomingRefs: string[] = [];
+                                                                config.workflowSteps.forEach((other, otherIdx) => {
+                                                                    if (otherIdx === idx) return;
+                                                                    (other.transitions || []).forEach((tr) => {
+                                                                        if (
+                                                                            (tr.targetStateCode || '')
+                                                                                .trim()
+                                                                                .toUpperCase() === targetCode
+                                                                        ) {
+                                                                            incomingRefs.push(
+                                                                                `« ${tr.actionLabel || tr.actionCode} » (étape « ${other.backofficeLabel || other.code} »)`
+                                                                            );
+                                                                        }
+                                                                    });
+                                                                });
+                                                                if (incomingRefs.length > 0) {
+                                                                    toast.error(
+                                                                        'Suppression impossible',
+                                                                        `Le statut « ${wf.backofficeLabel || wf.code} » est utilisé comme statut d’arrivée par : ${incomingRefs.join(', ')}. Modifiez ou supprimez d’abord ces décisions.`
+                                                                    );
+                                                                    return;
+                                                                }
                                                                 askDelete(wf.backofficeLabel || wf.code, () =>
                                                                     onChange({
                                                                         ...config,
                                                                         workflowSteps: config.workflowSteps.filter(
                                                                             (_, i) => i !== idx
                                                                         ),
+                                                                        withdrawalStatuses: (
+                                                                            config.withdrawalStatuses || []
+                                                                        ).filter(
+                                                                            (s) =>
+                                                                                s.trim().toUpperCase() !== targetCode
+                                                                        ),
                                                                     })
-                                                                )
-                                                            }
+                                                                );
+                                                            }}
                                                         >
                                                             <PretIcon name="trash" size={13} /> Supprimer
                                                         </button>
@@ -4740,11 +5529,78 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                             )}
 
                             {addModal.type === 'repayment' && (() => {
-                                const isFixedDraft = addModal.draft.minInstalments === addModal.draft.maxInstalments;
+                                const isFixedDraft = modalRepaymentInstMode === 'FIXED';
                                 const isRetiredDraft = addModal.draft.beneficiaryType === 'RETIRED';
                                 const isActiveDraft = addModal.draft.beneficiaryType === 'ACTIVE';
+                                const modalCeiling = computeAutoMaxInstalments(
+                                    config.amountRanges,
+                                    addModal.draft.beneficiaryType,
+                                    addModal.draft.mode,
+                                    addModal.draft.frequency,
+                                    addModal.draft.rangeIndex
+                                );
+                                const modalRangeError = !isFixedDraft
+                                    ? addModal.draft.maxInstalments < 1
+                                        ? 'Veuillez saisir un nombre maximal d’échéances.'
+                                        : addModal.draft.minInstalments < 1
+                                        ? 'Veuillez saisir un nombre minimal d’échéances (≥ 1).'
+                                        : addModal.draft.maxInstalments <= addModal.draft.minInstalments
+                                        ? `L’échéance maximale (${addModal.draft.maxInstalments}) doit être supérieure à l’échéance minimale (${addModal.draft.minInstalments}).`
+                                        : modalCeiling != null && addModal.draft.maxInstalments > modalCeiling
+                                        ? `L’échéance maximale (${addModal.draft.maxInstalments}) ne peut pas dépasser le plafond issu de la durée maximale (${modalCeiling} échéances).`
+                                        : null
+                                    : addModal.draft.maxInstalments < 1
+                                    ? 'Veuillez saisir un nombre d’échéances fixe (≥ 1).'
+                                    : modalCeiling != null && addModal.draft.maxInstalments > modalCeiling
+                                    ? `Le nombre d’échéances fixe (${addModal.draft.maxInstalments}) ne peut pas dépasser le plafond issu de la durée maximale (${modalCeiling} échéances).`
+                                    : null;
                                 return (
                                 <>
+                                    <div className="pret-field full">
+                                        <label>Formule / Plage de montant associée</label>
+                                        <select
+                                            value={
+                                                addModal.draft.rangeIndex != null
+                                                    ? String(addModal.draft.rangeIndex)
+                                                    : ''
+                                            }
+                                            onChange={(e) => {
+                                                const raw = e.target.value;
+                                                const rIdx = raw === '' ? null : Number(raw);
+                                                const linked = rIdx != null ? config.amountRanges[rIdx] : null;
+                                                const autoMax = computeAutoMaxInstalments(
+                                                    config.amountRanges,
+                                                    addModal.draft.beneficiaryType,
+                                                    addModal.draft.mode,
+                                                    addModal.draft.frequency,
+                                                    rIdx
+                                                );
+                                                setAddModal({
+                                                    ...addModal,
+                                                    draft: {
+                                                        ...addModal.draft,
+                                                        rangeIndex: rIdx,
+                                                        rangeId: linked?.id ?? null,
+                                                        minGrade: linked?.minGrade ?? null,
+                                                        maxGrade: linked?.maxGrade ?? null,
+                                                        amountCap: linked?.maxAmount ?? null,
+                                                        ...(autoMax != null
+                                                            ? { minInstalments: 1, maxInstalments: autoMax }
+                                                            : {}),
+                                                    },
+                                                });
+                                            }}
+                                        >
+                                            <option value="">Toutes les formules (option globale)</option>
+                                            {config.amountRanges.map((rg, rgIdx) =>
+                                                (rg.benefitKind || 'PRET').toUpperCase() === 'DON' ? null : (
+                                                    <option key={rgIdx} value={String(rgIdx)}>
+                                                        {formatFormulaOptionLabel(rg, rgIdx)}
+                                                    </option>
+                                                )
+                                            )}
+                                        </select>
+                                    </div>
                                     <div className="pret-field">
                                         <label>Population</label>
                                         <select
@@ -4760,9 +5616,23 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                     mode = 'PRIME';
                                                     frequency = 'BIMONTHLY';
                                                 }
+                                                const autoMax = computeAutoMaxInstalments(
+                                                    config.amountRanges,
+                                                    pop,
+                                                    mode,
+                                                    frequency
+                                                );
                                                 setAddModal({
                                                     ...addModal,
-                                                    draft: { ...addModal.draft, beneficiaryType: pop, mode, frequency },
+                                                    draft: {
+                                                        ...addModal.draft,
+                                                        beneficiaryType: pop,
+                                                        mode,
+                                                        frequency,
+                                                        ...(autoMax != null
+                                                            ? { minInstalments: 1, maxInstalments: autoMax }
+                                                            : {}),
+                                                    },
                                                 });
                                             }}
                                         >
@@ -4778,15 +5648,23 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                             disabled={isRetiredDraft}
                                             onChange={(e) => {
                                                 const m = e.target.value;
+                                                const nextFreq =
+                                                    m === 'SALAIRE' || m === 'PENSION' ? 'MONTHLY' : 'BIMONTHLY';
+                                                const autoMax = computeAutoMaxInstalments(
+                                                    config.amountRanges,
+                                                    addModal.draft.beneficiaryType,
+                                                    m,
+                                                    nextFreq
+                                                );
                                                 setAddModal({
                                                     ...addModal,
                                                     draft: {
                                                         ...addModal.draft,
                                                         mode: m,
-                                                        frequency:
-                                                            m === 'SALAIRE' || m === 'PENSION'
-                                                                ? 'MONTHLY'
-                                                                : 'BIMONTHLY',
+                                                        frequency: nextFreq,
+                                                        ...(autoMax != null
+                                                            ? { minInstalments: 1, maxInstalments: autoMax }
+                                                            : {}),
                                                     },
                                                 });
                                             }}
@@ -4811,12 +5689,25 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                         <label>Périodicité</label>
                                         <select
                                             value={addModal.draft.frequency}
-                                            onChange={(e) =>
+                                            onChange={(e) => {
+                                                const nextFreq = e.target.value;
+                                                const autoMax = computeAutoMaxInstalments(
+                                                    config.amountRanges,
+                                                    addModal.draft.beneficiaryType,
+                                                    addModal.draft.mode,
+                                                    nextFreq
+                                                );
                                                 setAddModal({
                                                     ...addModal,
-                                                    draft: { ...addModal.draft, frequency: e.target.value },
-                                                })
-                                            }
+                                                    draft: {
+                                                        ...addModal.draft,
+                                                        frequency: nextFreq,
+                                                        ...(autoMax != null
+                                                            ? { minInstalments: 1, maxInstalments: autoMax }
+                                                            : {}),
+                                                    },
+                                                });
+                                            }}
                                         >
                                             <option value="BIMONTHLY">Bimestrielle (6/an)</option>
                                             <option value="MONTHLY">Mensuelle (12/an)</option>
@@ -4829,7 +5720,8 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                     type="radio"
                                                     name="modal-rep-inst-mode"
                                                     checked={!isFixedDraft}
-                                                    onChange={() =>
+                                                    onChange={() => {
+                                                        setModalRepaymentInstMode('RANGE');
                                                         setAddModal({
                                                             ...addModal,
                                                             draft: {
@@ -4837,8 +5729,8 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                                 minInstalments: 1,
                                                                 maxInstalments: Math.max(2, addModal.draft.maxInstalments),
                                                             },
-                                                        })
-                                                    }
+                                                        });
+                                                    }}
                                                 />
                                                 <span>Libre (Min – Max)</span>
                                             </label>
@@ -4848,6 +5740,7 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                     name="modal-rep-inst-mode"
                                                     checked={isFixedDraft}
                                                     onChange={() => {
+                                                        setModalRepaymentInstMode('FIXED');
                                                         const f = Math.max(1, addModal.draft.maxInstalments);
                                                         setAddModal({
                                                             ...addModal,
@@ -4865,10 +5758,10 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                             <input
                                                 type="number"
                                                 min={1}
-                                                value={addModal.draft.maxInstalments}
+                                                value={addModal.draft.maxInstalments > 0 ? addModal.draft.maxInstalments : ''}
                                                 onKeyDown={(e) => preventNegativeKeyDown(e, false)}
                                                 onChange={(e) => {
-                                                    const v = parseNonNegativeInt(e.target.value, 1) ?? 1;
+                                                    const v = parseNonNegativeInt(e.target.value, 0) ?? 0;
                                                     setAddModal({
                                                         ...addModal,
                                                         draft: { ...addModal.draft, minInstalments: v, maxInstalments: v },
@@ -4884,14 +5777,14 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                 <input
                                                     type="number"
                                                     min={1}
-                                                    value={addModal.draft.minInstalments}
+                                                    value={addModal.draft.minInstalments > 0 ? addModal.draft.minInstalments : ''}
                                                     onKeyDown={(e) => preventNegativeKeyDown(e, false)}
                                                     onChange={(e) =>
                                                         setAddModal({
                                                             ...addModal,
                                                             draft: {
                                                                 ...addModal.draft,
-                                                                minInstalments: parseNonNegativeInt(e.target.value, 1) ?? 1,
+                                                                minInstalments: parseNonNegativeInt(e.target.value, 0) ?? 0,
                                                             },
                                                         })
                                                     }
@@ -4903,14 +5796,14 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                 <input
                                                     type="number"
                                                     min={1}
-                                                    value={addModal.draft.maxInstalments}
+                                                    value={addModal.draft.maxInstalments > 0 ? addModal.draft.maxInstalments : ''}
                                                     onKeyDown={(e) => preventNegativeKeyDown(e, false)}
                                                     onChange={(e) =>
                                                         setAddModal({
                                                             ...addModal,
                                                             draft: {
                                                                 ...addModal.draft,
-                                                                maxInstalments: parseNonNegativeInt(e.target.value, 1) ?? 1,
+                                                                maxInstalments: parseNonNegativeInt(e.target.value, 0) ?? 0,
                                                             },
                                                         })
                                                     }
@@ -4919,12 +5812,18 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                             </div>
                                         </>
                                     )}
+                                    {modalRangeError && (
+                                        <div className="pret-field full" style={{ color: 'var(--danger)', fontSize: 12.5, fontWeight: 500 }}>
+                                            {modalRangeError}
+                                        </div>
+                                    )}
                                 </>
                                 );
                             })()}
 
                             {addModal.type === 'charge' && (() => {
                                 const isFixedChargeDraft = Boolean(addModal.draft.fixedAmount && !addModal.draft.ratePercent);
+                                const modalChargeTypes = getChargeTypesForBeneficiary(addModal.draft.beneficiaryType);
                                 return (
                                 <>
                                     <div className="pret-field">
@@ -4932,9 +5831,37 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                         <input value={addModal.draft.code} disabled />
                                     </div>
                                     <div className="pret-field">
+                                        <label>Applicabilité</label>
+                                        <select
+                                            value={addModal.draft.beneficiaryType || 'ALL'}
+                                            onChange={(e) => {
+                                                const nextPop = e.target.value;
+                                                const nextType = resolveChargeTypeForBeneficiary(
+                                                    nextPop,
+                                                    addModal.draft.chargeType
+                                                );
+                                                setAddModal({
+                                                    ...addModal,
+                                                    draft: {
+                                                        ...addModal.draft,
+                                                        beneficiaryType: nextPop,
+                                                        chargeType: nextType,
+                                                    },
+                                                });
+                                            }}
+                                        >
+                                            {getApplicabilityOptions((config.nature || 'PRET').toUpperCase() === 'PRET_DON').map((opt) => (
+                                                <option key={opt.value} value={opt.value}>
+                                                    {opt.label}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div className="pret-field">
                                         <label>Type de charge</label>
                                         <select
                                             value={addModal.draft.chargeType}
+                                            disabled={(addModal.draft.beneficiaryType || '').toUpperCase() === 'RETIRED'}
                                             onChange={(e) =>
                                                 setAddModal({
                                                     ...addModal,
@@ -4942,7 +5869,7 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                 })
                                             }
                                         >
-                                            {activeChargeTypes.map((ct) => (
+                                            {modalChargeTypes.map((ct) => (
                                                 <option key={ct.id} value={ct.code}>
                                                     {ct.label}
                                                 </option>
@@ -5058,6 +5985,14 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                             />
                                         </div>
                                     )}
+                                    <div className="pret-field full">
+                                        {renderChargeConditionControls(addModal.draft, false, (patch) =>
+                                            setAddModal({
+                                                ...addModal,
+                                                draft: { ...addModal.draft, ...patch },
+                                            })
+                                        )}
+                                    </div>
                                 </>
                                 );
                             })()}

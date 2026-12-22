@@ -21,6 +21,7 @@ import type {
     SavePretReferentielPayload,
     SavePretTypePayload,
     SavePretVersionFullPayload,
+    UpdateNotaryPayload,
     UpdatePretReferentielPayload,
     UpdatePretRolePayload,
     UpdatePretUserPayload,
@@ -149,6 +150,10 @@ export const pretDemandeApi = {
     executeTransition: (id: number, payload: ExecuteTransitionPayload) =>
         apiClient
             .post<BoDemandeDetail>(`/pret/backoffice/demandes/${id}/transition`, payload)
+            .then((r) => r.data),
+    updateNotary: (id: number, payload: UpdateNotaryPayload) =>
+        apiClient
+            .put<BoDemandeDetail>(`/pret/backoffice/demandes/${id}/notary`, payload)
             .then((r) => r.data),
     downloadFile: async (fileId: number, fileName?: string) => {
         const res = await apiClient.get(`/pret/backoffice/demandes/files/${fileId}`, { responseType: 'blob' });

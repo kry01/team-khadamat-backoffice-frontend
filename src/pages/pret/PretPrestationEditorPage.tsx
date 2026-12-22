@@ -116,7 +116,7 @@ const PretPrestationEditorPage: React.FC = () => {
             setActiveTab(validation.firstErrorTab);
             toast.warning(
                 'Paramétrage à corriger',
-                `${validation.totalErrors} point(s) à corriger avant l’enregistrement (voir le détail en rouge).`
+                `${validation.totalErrors} point(s) à corriger avant l’enregistrement.`
             );
             return;
         }

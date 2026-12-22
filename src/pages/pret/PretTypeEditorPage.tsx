@@ -29,7 +29,8 @@ interface TypeMetaForm {
 }
 
 const PretTypeEditorPage: React.FC = () => {
-    const { typeId } = useParams<{ typeId: string }>();
+    const { id, typeId } = useParams<{ id?: string; typeId?: string }>();
+    const resolvedTypeId = id || typeId;
     const navigate = useNavigate();
     const toast = usePretToast();
     const { hasPermission } = usePretAccess();
@@ -47,10 +48,13 @@ const PretTypeEditorPage: React.FC = () => {
     const [pendingNavUrl, setPendingNavUrl] = useState<string | null>(null);
 
     const load = useCallback(async () => {
-        if (!typeId) return;
+        if (!resolvedTypeId) {
+            setLoading(false);
+            return;
+        }
         setLoading(true);
         try {
-            const data = await pretTypeApi.getById(Number(typeId));
+            const data = await pretTypeApi.getById(Number(resolvedTypeId));
             setTypeData(data);
             setMeta({
                 code: data.code,
@@ -66,7 +70,7 @@ const PretTypeEditorPage: React.FC = () => {
         } finally {
             setLoading(false);
         }
-    }, [typeId, toast]);
+    }, [resolvedTypeId, toast]);
 
     useEffect(() => {
         load();
@@ -106,9 +110,15 @@ const PretTypeEditorPage: React.FC = () => {
             toast.warning('Champs obligatoires', 'Le code unique et l’intitulé du type (FR) sont obligatoires.');
             return;
         }
-        const cfgErr = validateParametricConfig(config);
-        if (cfgErr) {
-            toast.warning('Vérifiez votre paramétrage', cfgErr);
+        const validation = validateParametricConfig(config, 'type');
+        if (validation.totalErrors > 0) {
+            if (validation.firstErrorTab) {
+                setActiveTab(validation.firstErrorTab);
+            }
+            const firstMsg = validation.firstErrorTab
+                ? validation.byTab[validation.firstErrorTab][0]
+                : 'Veuillez corriger les champs invalides.';
+            toast.warning('Vérifiez votre paramétrage', firstMsg);
             return;
         }
 

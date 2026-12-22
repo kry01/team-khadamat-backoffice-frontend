@@ -45,6 +45,8 @@ export interface PretRepaymentItem {
     minGrade?: number | null;
     maxGrade?: number | null;
     amountCap?: string | null;
+    rangeId?: number | null;
+    rangeIndex?: number | null;
 }
 
 export interface PretChargeItem {
@@ -59,6 +61,10 @@ export interface PretChargeItem {
     description?: string | null;
     descriptionAr?: string | null;
     toConfirm: boolean;
+    conditionField?: string | null;
+    conditionOperator?: string | null;
+    conditionValue?: string | null;
+    conditionValueMax?: string | null;
 }
 
 export interface PretCustomParamItem {
@@ -188,6 +194,7 @@ export interface PretParametricConfig {
     previousBudget?: string | null;
     budgetAugmentation?: string | null;
     primeFirstDueShift?: number | null;
+    notaryRibPhase?: 'NONE' | 'CREATION' | 'COMPLEMENT' | string;
 }
 
 export interface PretBaremePrimeItem {
@@ -262,6 +269,8 @@ export interface PretPrestationItem {
     active: boolean;
     createdAtUtc?: string | null;
     versions: PretVersionSummary[];
+    demandesCount?: number;
+    deletable?: boolean;
 }
 
 export interface SavePretPrestationPayload {
@@ -620,10 +629,21 @@ export interface BoDemandeDetail {
     availableTransitions: BoAvailableTransition[];
     workflowStages: BoWorkflowStage[];
     contract?: BoContract | null;
+    notaryRibPhase?: 'NONE' | 'CREATION' | 'COMPLEMENT' | string;
+    canEditNotaryRib?: boolean;
 }
 
 export interface ExecuteTransitionPayload {
     actionCode: string;
     reasonCode?: string;
     comment?: string;
+}
+
+export interface UpdateNotaryPayload {
+    notarySurname?: string;
+    notaryGivenName?: string;
+    notaryEmail?: string;
+    notaryPhone?: string;
+    notaryAddress?: string;
+    notaryRib: string;
 }
