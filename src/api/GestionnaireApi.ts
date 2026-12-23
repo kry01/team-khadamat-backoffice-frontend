@@ -99,6 +99,13 @@ export const GestionnaireApi = {
     getPermissions: () =>
         apiClient.get<PermissionsResponse>("/gestionnaires/me/permissions"),
 
+    // Profil de l'utilisateur connecté
+    getMe: () =>
+        apiClient.get<Gestionnaire>("/gestionnaires/me"),
+
+    updateMe: (data: { nom: string; prenom: string; email?: string }) =>
+        apiClient.put<Gestionnaire>("/gestionnaires/me", data),
+
     // ⚠️ Endpoints ci-dessous : absents du contrôleur actuel (404 tant
     // qu'ils ne sont pas ajoutés côté backend avec @PreAuthorize("hasRole('ADMIN')"))
     getGestionnaireByUsername: (username: string) =>

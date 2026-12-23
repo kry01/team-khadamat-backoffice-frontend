@@ -20,6 +20,7 @@ import PretParametersPage from './pages/pret/PretParametersPage'
 import PretUsersPage from './pages/pret/PretUsersPage'
 import PretAdherentsPage from './pages/pret/PretAdherentsPage'
 import PretRolesPage from './pages/pret/PretRolesPage'
+import PretProfilePage from './pages/pret/PretProfilePage'
 import { PretPermissionGuard } from './hooks/pret/PretAccessContext'
 import { AuthProvider, useAuth } from './hooks/AuthContext'
 import LoginPage from './pages/LoginPage'
@@ -116,6 +117,7 @@ function App() {
                         <Route path="utilisateurs" element={<PretPermissionGuard permission="users:read"><PretUsersPage /></PretPermissionGuard>} />
                         <Route path="adherents" element={<PretPermissionGuard permission="members:read"><PretAdherentsPage /></PretPermissionGuard>} />
                         <Route path="roles" element={<PretPermissionGuard permission="roles:read"><PretRolesPage /></PretPermissionGuard>} />
+                        <Route path="profil" element={<PretProfilePage />} />
                     </Route>
 
                     <Route path="/" element={<Navigate to="/backoffice" />} />

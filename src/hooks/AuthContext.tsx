@@ -8,6 +8,7 @@ interface User {
   nom: string;
   prenom: string;
   matricule: string;
+  email?: string;
   profil: 'ADMIN' | 'DPS' | 'DAF' | 'CONSULTATION';
 }
 
@@ -25,6 +26,7 @@ interface AuthContextType {
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => void;
+  updateUser: (patch: Partial<User>) => void;
   isAuthenticated: boolean;
 }
 
@@ -107,12 +109,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const updateUser = useCallback((patch: Partial<User>) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...patch };
+      sessionStorage.setItem(USER_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
   const value = {
     user,
     permissions,
     loading,
     login,
     logout,
+    updateUser,
     isAuthenticated: !!user,
   };
 

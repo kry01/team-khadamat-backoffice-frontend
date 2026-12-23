@@ -1,5 +1,5 @@
-import React from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/AuthContext';
 import { PretAccessProvider, usePretAccess } from '../../hooks/pret/PretAccessContext';
 import { PretIcon, type PretIconName } from '../../components/pret/PretIcon';
@@ -67,6 +67,7 @@ const PAGE_LABELS: Record<string, string> = {
     types: 'Types de prestation',
     prestations: 'Prestations & versions',
     parametres: 'Paramètres',
+    profil: 'Mon profil',
     // utilisateurs: 'Utilisateurs',
     // adherents: 'Adhérents',
     // roles: 'Rôles & habilitations',
@@ -76,6 +77,32 @@ const PretShell: React.FC = () => {
     const { user, logout } = useAuth();
     const { access, loading, hasPermission } = usePretAccess();
     const location = useLocation();
+    const navigate = useNavigate();
+    const [menuOpen, setMenuOpen] = useState(false);
+    const menuRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        if (!menuOpen) return;
+        const onPointerDown = (e: MouseEvent) => {
+            if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+                setMenuOpen(false);
+            }
+        };
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setMenuOpen(false);
+        };
+        document.addEventListener('mousedown', onPointerDown);
+        document.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.removeEventListener('mousedown', onPointerDown);
+            document.removeEventListener('keydown', onKeyDown);
+        };
+    }, [menuOpen]);
+
+    useEffect(() => {
+        setMenuOpen(false);
+    }, [location.pathname]);
+
     const segments = location.pathname.split('/').filter(Boolean);
     const lastSegment = segments[segments.length - 1] || 'pret';
     const currentLabel =
@@ -110,26 +137,64 @@ const PretShell: React.FC = () => {
                     <Link to="/backoffice" className="pret-btn secondary small">
                         <PretIcon name="back" size={14} /> Tableau de bord Khadamat
                     </Link>
-                    <button type="button" className="pret-btn ghost small" onClick={logout}>
-                        Déconnexion
-                    </button>
+
+                    <div className="pret-user-menu" ref={menuRef}>
+                        <button
+                            type="button"
+                            className={`pret-user-trigger${menuOpen ? ' open' : ''}`}
+                            onClick={() => setMenuOpen((v) => !v)}
+                            aria-expanded={menuOpen}
+                            aria-haspopup="menu"
+                        >
+                            <span className="pret-user-avatar" aria-hidden="true">
+                                <PretIcon name="user" size={16} />
+                            </span>
+                            <span className="pret-user-meta">
+                                <strong>
+                                    {user?.prenom} {user?.nom}
+                                </strong>
+                                <small>{roleSubtitle}</small>
+                            </span>
+                            <span className="pret-user-caret">
+                                <PretIcon name="chevronDown" size={14} />
+                            </span>
+                        </button>
+
+                        {menuOpen && (
+                            <div className="pret-user-dropdown" role="menu">
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="pret-user-dropdown-item"
+                                    onClick={() => {
+                                        setMenuOpen(false);
+                                        navigate('/backoffice/pret/profil');
+                                    }}
+                                >
+                                    <PretIcon name="user" size={15} />
+                                    <span>Mon profil</span>
+                                </button>
+                                <div className="pret-user-dropdown-divider" />
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="pret-user-dropdown-item danger"
+                                    onClick={() => {
+                                        setMenuOpen(false);
+                                        logout();
+                                    }}
+                                >
+                                    <PretIcon name="logout" size={15} />
+                                    <span>Déconnexion</span>
+                                </button>
+                            </div>
+                        )}
+                    </div>
                 </div>
             </header>
 
             <div className="pret-bo-body">
                 <aside className="pret-bo-sidebar">
-                    <div className="pret-bo-identity">
-                        <span className="pret-bo-avatar">
-                            <PretIcon name="users" size={18} />
-                        </span>
-                        <div>
-                            <strong>
-                                {user?.prenom} {user?.nom}
-                            </strong>
-                            <small>{roleSubtitle}</small>
-                        </div>
-                    </div>
-
                     <nav aria-label="Menu Module Prêt">
                         {loading ? (
                             <div style={{ padding: '10px 12px', fontSize: 12.5, color: '#5C707C' }}>
