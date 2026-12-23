@@ -751,7 +751,7 @@ const PretRequestDetailPage: React.FC = () => {
                                                 )
                                             }
                                         >
-                                            <PretIcon name="eye" size={13} /> Ouvrir / Télécharger
+                                            <PretIcon name="eye" size={13} /> Voir / Ouvrir
                                         </button>
                                     )}
                                 </div>

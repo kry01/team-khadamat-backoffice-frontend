@@ -152,14 +152,25 @@ export const pretDemandeApi = {
             .then((r) => r.data),
     downloadFile: async (fileId: number, fileName?: string) => {
         const res = await apiClient.get(`/pret/backoffice/demandes/files/${fileId}`, { responseType: 'blob' });
-        const url = window.URL.createObjectURL(res.data);
-        const a = document.createElement('a');
-        a.href = url;
-        a.target = '_blank';
-        a.download = fileName || `document_${fileId}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => window.URL.revokeObjectURL(url), 1500);
+        const headerType = res.headers?.['content-type'] || res.data?.type || '';
+        const mimeType =
+            headerType && headerType !== 'application/octet-stream'
+                ? headerType
+                : fileName?.toLowerCase().endsWith('.pdf')
+                ? 'application/pdf'
+                : headerType || 'application/pdf';
+        const blob = new Blob([res.data], { type: mimeType });
+        const blobUrl = window.URL.createObjectURL(blob);
+        const win = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        if (!win) {
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        }
+        setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60000);
     },
 };
