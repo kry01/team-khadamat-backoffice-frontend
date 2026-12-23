@@ -24,6 +24,11 @@ const PretRolesPage: React.FC = () => {
     const [editDesc, setEditDesc] = useState('');
     const [editPerms, setEditPerms] = useState<string[]>([]);
 
+    // View mode: per-role editor vs Roles × Demande Blocks matrix
+    const [viewMode, setViewMode] = useState<'roles' | 'matrix'>('roles');
+    const [matrixPerms, setMatrixPerms] = useState<Record<number, string[]>>({});
+    const [matrixDirtyIds, setMatrixDirtyIds] = useState<number[]>([]);
+
     // Create Role Modal
     const [createOpen, setCreateOpen] = useState(false);
     const [newCode, setNewCode] = useState('');
@@ -43,6 +48,20 @@ const PretRolesPage: React.FC = () => {
         return Array.from(map.entries());
     }, [catalog]);
 
+    const blockPermissions = useMemo(
+        () => catalog.filter((p) => p.code.startsWith('request:view:')),
+        [catalog]
+    );
+
+    const syncMatrixFromRoles = useCallback((roleList: PretRoleItem[]) => {
+        const next: Record<number, string[]> = {};
+        for (const r of roleList) {
+            next[r.id] = [...r.permissions];
+        }
+        setMatrixPerms(next);
+        setMatrixDirtyIds([]);
+    }, []);
+
     const load = useCallback(
         async (keepSelectedId?: number | null) => {
             setLoading(true);
@@ -53,6 +72,7 @@ const PretRolesPage: React.FC = () => {
                 ]);
                 setRoles(roleList);
                 setCatalog(permList);
+                syncMatrixFromRoles(roleList);
                 const nextId =
                     keepSelectedId && roleList.some((r) => r.id === keepSelectedId)
                         ? keepSelectedId
@@ -64,7 +84,7 @@ const PretRolesPage: React.FC = () => {
                 setLoading(false);
             }
         },
-        [toast]
+        [toast, syncMatrixFromRoles]
     );
 
     useEffect(() => {
@@ -159,6 +179,49 @@ const PretRolesPage: React.FC = () => {
         }
     };
 
+    const toggleMatrixCell = (roleId: number, code: string) => {
+        setMatrixPerms((prev) => {
+            const current = prev[roleId] || [];
+            const nextList = togglePerm(current, code);
+            return { ...prev, [roleId]: nextList };
+        });
+        setMatrixDirtyIds((prev) => (prev.includes(roleId) ? prev : [...prev, roleId]));
+    };
+
+    const toggleMatrixRoleAllBlocks = (roleId: number) => {
+        const codes = blockPermissions.map((b) => b.code);
+        setMatrixPerms((prev) => {
+            const current = prev[roleId] || [];
+            const allChecked = codes.every((c) => current.includes(c));
+            const nextList = allChecked
+                ? current.filter((c) => !codes.includes(c))
+                : Array.from(new Set([...current, ...codes]));
+            return { ...prev, [roleId]: nextList };
+        });
+        setMatrixDirtyIds((prev) => (prev.includes(roleId) ? prev : [...prev, roleId]));
+    };
+
+    const handleSaveMatrix = async () => {
+        if (!canWrite || saving || matrixDirtyIds.length === 0) return;
+        setSaving(true);
+        try {
+            const targets = roles.filter((r) => matrixDirtyIds.includes(r.id) && !r.permissionsLocked);
+            await Promise.all(
+                targets.map((r) => pretRoleApi.savePermissions(r.id, matrixPerms[r.id] || []))
+            );
+            toast.success(
+                'Visibilité des blocs enregistrée',
+                `${targets.length} rôle${targets.length > 1 ? 's' : ''} mis à jour avec succès.`
+            );
+            await load(selectedId);
+            await refreshAccess();
+        } catch (err) {
+            toast.error('Enregistrement refusé', extractPretError(err));
+        } finally {
+            setSaving(false);
+        }
+    };
+
     const confirmDelete = async () => {
         if (!deleteTarget || saving) return;
         setSaving(true);
@@ -208,8 +271,164 @@ const PretRolesPage: React.FC = () => {
                 </div>
             </div>
 
+            {!loading && blockPermissions.length > 0 && (
+                <div className="pret-tabs" role="tablist" aria-label="Mode d'affichage des rôles">
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={viewMode === 'roles'}
+                        className={`pret-tab${viewMode === 'roles' ? ' active' : ''}`}
+                        onClick={() => setViewMode('roles')}
+                    >
+                        <PretIcon name="shield" size={14} /> Permissions par rôle
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={viewMode === 'matrix'}
+                        className={`pret-tab${viewMode === 'matrix' ? ' active' : ''}`}
+                        onClick={() => setViewMode('matrix')}
+                    >
+                        <PretIcon name="eye" size={14} /> Blocs visibles par rôle
+                        {matrixDirtyIds.length > 0 && (
+                            <span className="pret-badge pink" style={{ marginLeft: 4 }}>
+                                {matrixDirtyIds.length} modifié{matrixDirtyIds.length > 1 ? 's' : ''}
+                            </span>
+                        )}
+                    </button>
+                </div>
+            )}
+
             {loading ? (
                 <div className="pret-panel">Chargement des rôles et des habilitations…</div>
+            ) : viewMode === 'matrix' ? (
+                <div className="pret-panel pret-stack">
+                    <div className="pret-panel-head" style={{ marginBottom: 0 }}>
+                        <div>
+                            <h3 className="pret-panel-title">Visibilité des blocs dans le traitement d’une demande</h3>
+                            <span className="pret-sub">
+                                Choisissez pour chaque rôle quels blocs sont affichés sur la page détail d’une demande.
+                            </span>
+                        </div>
+                        {canWrite && (
+                            <div className="pret-actions">
+                                {matrixDirtyIds.length > 0 && (
+                                    <button
+                                        type="button"
+                                        className="pret-btn small secondary"
+                                        disabled={saving}
+                                        onClick={() => syncMatrixFromRoles(roles)}
+                                    >
+                                        Rétablir
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    className="pret-btn small"
+                                    disabled={saving || matrixDirtyIds.length === 0}
+                                    onClick={handleSaveMatrix}
+                                >
+                                    <PretIcon name="check" size={14} />{' '}
+                                    {saving ? 'Enregistrement…' : 'Enregistrer la matrice'}
+                                </button>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="pret-note">
+                        Le bloc <strong>Avancement du workflow</strong> reste toujours visible pour tous les rôles afin
+                        de suivre l’étape courante du dossier.
+                    </div>
+
+                    <div className="pret-table-scroll">
+                        <table className="pret-table">
+                            <thead>
+                                <tr>
+                                    <th style={{ minWidth: 260 }}>Bloc de la demande</th>
+                                    {roles.map((role) => {
+                                        const perms = matrixPerms[role.id] || [];
+                                        const allChecked =
+                                            blockPermissions.length > 0 &&
+                                            blockPermissions.every((b) => perms.includes(b.code));
+                                        const locked = !canWrite || role.permissionsLocked || saving;
+                                        return (
+                                            <th
+                                                key={role.id}
+                                                style={{ textAlign: 'center', minWidth: 130, verticalAlign: 'top' }}
+                                            >
+                                                <div
+                                                    style={{
+                                                        display: 'flex',
+                                                        flexDirection: 'column',
+                                                        alignItems: 'center',
+                                                        gap: 5,
+                                                    }}
+                                                >
+                                                    <span style={{ color: 'var(--fos-navy)', fontWeight: 700 }}>
+                                                        {role.name}
+                                                    </span>
+                                                    {role.permissionsLocked ? (
+                                                        <span className="pret-badge">Protégé</span>
+                                                    ) : (
+                                                        !locked && (
+                                                            <button
+                                                                type="button"
+                                                                className="pret-perm-toggle-all"
+                                                                onClick={() => toggleMatrixRoleAllBlocks(role.id)}
+                                                            >
+                                                                {allChecked ? 'Tout masquer' : 'Tout afficher'}
+                                                            </button>
+                                                        )
+                                                    )}
+                                                </div>
+                                            </th>
+                                        );
+                                    })}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>
+                                        <strong>Avancement du workflow</strong>
+                                        <span className="pret-sub">Toujours visible (obligatoire)</span>
+                                    </td>
+                                    {roles.map((role) => (
+                                        <td key={role.id} style={{ textAlign: 'center' }}>
+                                            <span className="pret-badge success">Toujours</span>
+                                        </td>
+                                    ))}
+                                </tr>
+                                {blockPermissions.map((block) => (
+                                    <tr key={block.code}>
+                                        <td>
+                                            <strong>{block.label}</strong>
+                                        </td>
+                                        {roles.map((role) => {
+                                            const perms = matrixPerms[role.id] || [];
+                                            const checked = perms.includes(block.code);
+                                            const locked = !canWrite || role.permissionsLocked || saving;
+                                            return (
+                                                <td key={role.id} style={{ textAlign: 'center' }}>
+                                                    <button
+                                                        type="button"
+                                                        role="switch"
+                                                        aria-checked={checked}
+                                                        aria-label={`${block.label} — ${role.name}`}
+                                                        className={`pret-switch${checked ? ' on' : ''}`}
+                                                        disabled={locked}
+                                                        onClick={() => toggleMatrixCell(role.id, block.code)}
+                                                    >
+                                                        <span className="pret-switch-knob" />
+                                                    </button>
+                                                </td>
+                                            );
+                                        })}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             ) : (
                 <div className="pret-role-layout">
                     <aside className="pret-role-sidebar" aria-label="Liste des rôles">

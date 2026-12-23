@@ -51,14 +51,14 @@ const NAV_GROUPS: NavGroup[] = [
             },
         ],
     },
-    // {
-    //     label: 'Administration',
-    //     items: [
-    //         { to: '/backoffice/pret/utilisateurs', label: 'Utilisateurs', icon: 'users', permission: 'users:read' },
-    //         { to: '/backoffice/pret/adherents', label: 'Adhérents', icon: 'members', permission: 'members:read' },
-    //         { to: '/backoffice/pret/roles', label: 'Rôles & habilitations', icon: 'shield', permission: 'roles:read' },
-    //     ],
-    // },
+    {
+        label: 'Administration',
+        items: [
+            { to: '/backoffice/pret/utilisateurs', label: 'Utilisateurs', icon: 'users', permission: 'users:read' },
+            { to: '/backoffice/pret/adherents', label: 'Adhérents', icon: 'members', permission: 'members:read' },
+            { to: '/backoffice/pret/roles', label: 'Rôles & habilitations', icon: 'shield', permission: 'roles:read' },
+        ],
+    },
 ];
 
 const PAGE_LABELS: Record<string, string> = {
@@ -68,9 +68,9 @@ const PAGE_LABELS: Record<string, string> = {
     prestations: 'Prestations & versions',
     parametres: 'Paramètres',
     profil: 'Mon profil',
-    // utilisateurs: 'Utilisateurs',
-    // adherents: 'Adhérents',
-    // roles: 'Rôles & habilitations',
+    utilisateurs: 'Utilisateurs',
+    adherents: 'Adhérents',
+    roles: 'Rôles & habilitations',
 };
 
 const PretShell: React.FC = () => {
@@ -79,6 +79,7 @@ const PretShell: React.FC = () => {
     const location = useLocation();
     const navigate = useNavigate();
     const [menuOpen, setMenuOpen] = useState(false);
+    const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const menuRef = useRef<HTMLDivElement | null>(null);
 
     useEffect(() => {
@@ -134,10 +135,6 @@ const PretShell: React.FC = () => {
                     </div>
                 </div>
                 <div className="pret-bo-header-actions">
-                    <Link to="/backoffice" className="pret-btn secondary small">
-                        <PretIcon name="back" size={14} /> Tableau de bord Khadamat
-                    </Link>
-
                     <div className="pret-user-menu" ref={menuRef}>
                         <button
                             type="button"
@@ -193,22 +190,41 @@ const PretShell: React.FC = () => {
                 </div>
             </header>
 
-            <div className="pret-bo-body">
-                <aside className="pret-bo-sidebar">
+            <div className={`pret-bo-body${sidebarCollapsed ? ' collapsed' : ''}`}>
+                <aside className={`pret-bo-sidebar${sidebarCollapsed ? ' collapsed' : ''}`}>
+                    <div className="pret-sidebar-toggle-row">
+                        <button
+                            type="button"
+                            className="pret-sidebar-toggle-btn"
+                            onClick={() => setSidebarCollapsed((v) => !v)}
+                            title={sidebarCollapsed ? 'Ouvrir le menu' : 'Réduire le menu'}
+                            aria-label={sidebarCollapsed ? 'Ouvrir le menu' : 'Réduire le menu'}
+                        >
+                            <span
+                                className={`pret-sidebar-toggle-icon${sidebarCollapsed ? ' rotated' : ''}`}
+                            >
+                                <PretIcon name="chevron" size={15} />
+                            </span>
+                        </button>
+                    </div>
+
                     <nav aria-label="Menu Module Prêt">
                         {loading ? (
                             <div style={{ padding: '10px 12px', fontSize: 12.5, color: '#5C707C' }}>
-                                Chargement du menu…
+                                {sidebarCollapsed ? '…' : 'Chargement du menu…'}
                             </div>
                         ) : (
                             visibleGroups.map((group) => (
                                 <div key={group.label}>
-                                    <div className="pret-side-group">{group.label}</div>
+                                    {!sidebarCollapsed && (
+                                        <div className="pret-side-group">{group.label}</div>
+                                    )}
                                     {group.items.map((item) => (
                                         <NavLink
                                             key={item.to}
                                             to={item.to}
                                             end={item.end}
+                                            title={item.label}
                                             className={({ isActive }) =>
                                                 `pret-side-link${isActive ? ' active' : ''}`
                                             }
@@ -223,7 +239,11 @@ const PretShell: React.FC = () => {
                     </nav>
 
                     <div className="pret-sidebar-bottom">
-                        <Link to="/backoffice" className="pret-side-link">
+                        <Link
+                            to="/backoffice"
+                            className="pret-side-link"
+                            title="Toutes les prestations"
+                        >
                             <PretIcon name="back" size={16} />
                             <span>Toutes les prestations</span>
                         </Link>

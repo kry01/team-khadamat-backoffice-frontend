@@ -5,6 +5,7 @@ import { PretIcon } from '../../components/pret/PretIcon';
 import { PretModal } from '../../components/pret/PretModal';
 import { usePretToast } from '../../components/pret/PretToast';
 import { formatDh } from '../../components/pret/pretInputUtils';
+import { usePretAccess } from '../../hooks/pret/PretAccessContext';
 import type {
     BoAvailableTransition,
     BoDemandeDetail,
@@ -24,6 +25,16 @@ const PretRequestDetailPage: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const toast = usePretToast();
+    const { hasPermission } = usePretAccess();
+
+    const showFinancial = hasPermission('request:view:financial');
+    const showMember = hasPermission('request:view:member');
+    const showNotary = hasPermission('request:view:notary');
+    const showCustomFields = hasPermission('request:view:custom_fields');
+    const showDocuments = hasPermission('request:view:documents');
+    const showAmortization = hasPermission('request:view:amortization');
+    const showEligibility = hasPermission('request:view:eligibility');
+    const showHistory = hasPermission('request:view:history');
 
     const [detail, setDetail] = useState<BoDemandeDetail | null>(null);
     const [rejectionReasons, setRejectionReasons] = useState<PretReferentielItem[]>([]);
@@ -362,6 +373,7 @@ const PretRequestDetailPage: React.FC = () => {
             )}
 
             {/* 2. Synthèse financière (Full-width columned section) */}
+            {showFinancial && (
             <div className="pret-panel">
                 <div className="pret-panel-head" style={{ marginBottom: 14 }}>
                     <h3 className="pret-panel-title" style={{ margin: 0 }}>
@@ -403,8 +415,10 @@ const PretRequestDetailPage: React.FC = () => {
                         </div>
                     </div>
             </div>
+            )}
 
             {/* 3. Adhérent & Coordonnées (Full-width columned section) */}
+            {showMember && (
             <div className="pret-panel">
                 <div className="pret-panel-head" style={{ marginBottom: 14 }}>
                     <h3 className="pret-panel-title" style={{ margin: 0 }}>
@@ -447,16 +461,18 @@ const PretRequestDetailPage: React.FC = () => {
                         </div>
                     </div>
             </div>
+            )}
 
             {/* 3b. Coordonnées & RIB du notaire (Saisie Gestionnaire Métier) */}
-            {((detail.notaryRibPhase && detail.notaryRibPhase !== 'NONE') ||
-                detail.notaryRib ||
-                detail.notarySurname) && (
+            {showNotary &&
+                ((detail.notaryRibPhase && detail.notaryRibPhase !== 'NONE') ||
+                    detail.notaryRib ||
+                    detail.notarySurname) && (
                 <div className="pret-panel">
                     <div className="pret-panel-head" style={{ marginBottom: 14 }}>
                         <div>
                             <h3 className="pret-panel-title" style={{ margin: 0 }}>
-                                Coordonnées &amp; RIB du notaire (Saisie Gestionnaire Métier)
+                                Coordonnées &amp; RIB du notaire
                             </h3>
                             <span className="pret-sub">
                                 {detail.notaryRibPhase === 'COMPLEMENT'
@@ -546,6 +562,7 @@ const PretRequestDetailPage: React.FC = () => {
             )}
 
             {/* 4. Informations saisies par l'adhérent (Full-width columned section) */}
+            {showCustomFields && (
             <div className="pret-panel">
                 <div className="pret-panel-head" style={{ marginBottom: 14 }}>
                     <h3 className="pret-panel-title" style={{ margin: 0 }}>
@@ -573,12 +590,14 @@ const PretRequestDetailPage: React.FC = () => {
                         </div>
                     )}
             </div>
+            )}
 
-            {/* 5. Pièces justificatives (Full-width columned section) */}
+            {/* 5. Pièces justificatives*/}
+            {showDocuments && (
             <div className="pret-panel">
                 <div className="pret-panel-head" style={{ marginBottom: 14 }}>
                     <h3 className="pret-panel-title" style={{ margin: 0 }}>
-                        Pièces justificatives ({detail.documents.length})
+                        Pièces justificatives
                     </h3>
                     {rescanTransition && (
                         <button
@@ -630,9 +649,10 @@ const PretRequestDetailPage: React.FC = () => {
                         </div>
                     )}
             </div>
+            )}
 
             {/* 6. Contrat & Échéancier when VIRE, or Tableau d'amortissement prévisionnel before VIRE */}
-            {detail.contract ? (
+            {showAmortization && detail.contract ? (
                 <div className="pret-panel">
                     <div className="pret-panel-head" style={{ marginBottom: 14 }}>
                         <h3 className="pret-panel-title" style={{ margin: 0 }}>
@@ -674,7 +694,7 @@ const PretRequestDetailPage: React.FC = () => {
                             </table>
                         </div>
                 </div>
-            ) : detail.previewSchedule && detail.previewSchedule.length > 0 ? (
+            ) : showAmortization && detail.previewSchedule && detail.previewSchedule.length > 0 ? (
                 <div className="pret-panel">
                     <div className="pret-panel-head" style={{ marginBottom: 14 }}>
                         <h3 className="pret-panel-title" style={{ margin: 0 }}>
@@ -714,6 +734,7 @@ const PretRequestDetailPage: React.FC = () => {
             ) : null}
 
             {/* 7. Contrôles d'éligibilité (Full-width columned section) */}
+            {showEligibility && (
             <div className="pret-panel">
                 <div className="pret-panel-head" style={{ marginBottom: 14 }}>
                     <h3 className="pret-panel-title" style={{ margin: 0 }}>
@@ -744,8 +765,10 @@ const PretRequestDetailPage: React.FC = () => {
                         </div>
                     )}
             </div>
+            )}
 
             {/* 8. Historique du workflow (Full-width timeline section) */}
+            {showHistory && (
             <div className="pret-panel">
                 <div className="pret-panel-head" style={{ marginBottom: 14 }}>
                     <h3 className="pret-panel-title" style={{ margin: 0 }}>
@@ -779,6 +802,7 @@ const PretRequestDetailPage: React.FC = () => {
                         </div>
                     )}
             </div>
+            )}
 
             {/* Transition Confirmation Modal */}
             <PretModal
