@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { extractPretError, pretDemandeApi } from '../../api/pret/pretApi';
 import type { BoDemandeListItem } from '../../model/pret/pretTypes';
-import { formatDh } from '../../components/pret/pretInputUtils';
+import { formatDateFr, formatDh } from '../../components/pret/pretInputUtils';
 import { PretIcon } from '../../components/pret/PretIcon';
 
 const STATUS_OPTIONS = [
@@ -140,7 +140,7 @@ const PretRequestsPage: React.FC = () => {
                                     <tr key={item.id}>
                                         <td>
                                             <strong>{item.dossierNumber}</strong>
-                                            <span className="pret-sub">{item.submittedDate || '—'}</span>
+                                            <span className="pret-sub">{formatDateFr(item.submittedDate)}</span>
                                         </td>
                                         <td>
                                             <strong>{item.prestationLabel}</strong>
