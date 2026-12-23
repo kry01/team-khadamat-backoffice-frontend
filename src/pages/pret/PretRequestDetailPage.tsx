@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import * as XLSX from 'xlsx';
 import { extractPretError, pretDemandeApi, pretReferentielApi } from '../../api/pret/pretApi';
 import { PretIcon } from '../../components/pret/PretIcon';
 import { PretModal } from '../../components/pret/PretModal';
@@ -76,6 +79,113 @@ const PretRequestDetailPage: React.FC = () => {
         } finally {
             setLoading(false);
         }
+    };
+
+    const handleExportAmortizationPdf = () => {
+        if (!detail) return;
+        const isContract = Boolean(detail.contract);
+        const rows = detail.contract ? detail.contract.schedule : detail.previewSchedule || [];
+        if (rows.length === 0) return;
+
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        const summary = detail.summary;
+        const title = isContract
+            ? `Tableau d'amortissement — Contrat ${detail.contract!.contractNumber}`
+            : `Tableau d'amortissement prévisionnel — ${summary.dossierNumber}`;
+
+        doc.setFontSize(14);
+        doc.setTextColor(2, 83, 115);
+        doc.text('FOS-MEF · Module Prêts & Dons', 14, 16);
+
+        doc.setFontSize(11);
+        doc.setTextColor(21, 55, 72);
+        doc.text(title, 14, 24);
+
+        doc.setFontSize(9.5);
+        doc.setTextColor(92, 112, 124);
+        doc.text(
+            `Adhérent : ${summary.memberName} (PPR : ${summary.memberMatricule || '—'})   |   Prestation : ${summary.prestationLabel}`,
+            14,
+            31
+        );
+        doc.text(
+            `Montant demandé : ${formatDh(summary.requestedAmount)}   |   Net à virer : ${formatDh(summary.netDisbursed)}   |   Échéances : ${rows.length}`,
+            14,
+            37
+        );
+
+        const head = isContract
+            ? [['#', "Date d'échéance", 'Échéance', 'Capital', 'Charges', 'Capital restant', 'Statut']]
+            : [['#', 'Date estimée', 'Échéance', 'Capital', 'Intérêts', 'Capital restant']];
+
+        const body = rows.map((line) =>
+            isContract
+                ? [
+                      `#${line.number}`,
+                      line.dueDate || '—',
+                      formatDh(line.amount),
+                      formatDh(line.principal),
+                      formatDh(line.charges),
+                      formatDh(line.remainingBalance),
+                      line.status || '—',
+                  ]
+                : [
+                      `#${line.number}`,
+                      line.dueDate || '—',
+                      formatDh(line.amount),
+                      formatDh(line.principal),
+                      formatDh(line.charges),
+                      formatDh(line.remainingBalance),
+                  ]
+        );
+
+        autoTable(doc, {
+            startY: 43,
+            head,
+            body,
+            theme: 'grid',
+            headStyles: { fillColor: [2, 83, 115], textColor: 255, fontSize: 8.5 },
+            bodyStyles: { fontSize: 8.5, textColor: [21, 55, 72] },
+            alternateRowStyles: { fillColor: [245, 248, 250] },
+            margin: { left: 14, right: 14 },
+        });
+
+        const fileName = `tableau-amortissement-${summary.dossierNumber || summary.id}.pdf`;
+        doc.save(fileName);
+    };
+
+    const handleExportAmortizationExcel = () => {
+        if (!detail) return;
+        const isContract = Boolean(detail.contract);
+        const rows = detail.contract ? detail.contract.schedule : detail.previewSchedule || [];
+        if (rows.length === 0) return;
+
+        const summary = detail.summary;
+        const sheetData = rows.map((line) =>
+            isContract
+                ? {
+                      'N°': line.number,
+                      "Date d'échéance": line.dueDate || '',
+                      'Échéance (DH)': Number(line.amount ?? 0),
+                      'Capital (DH)': Number(line.principal ?? 0),
+                      'Charges (DH)': Number(line.charges ?? 0),
+                      'Capital restant (DH)': Number(line.remainingBalance ?? 0),
+                      Statut: line.status || '',
+                  }
+                : {
+                      'N°': line.number,
+                      'Date estimée': line.dueDate || '',
+                      'Échéance (DH)': Number(line.amount ?? 0),
+                      'Capital (DH)': Number(line.principal ?? 0),
+                      'Intérêts (DH)': Number(line.charges ?? 0),
+                      'Capital restant (DH)': Number(line.remainingBalance ?? 0),
+                  }
+        );
+
+        const ws = XLSX.utils.json_to_sheet(sheetData);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Amortissement');
+        XLSX.writeFile(wb, `tableau-amortissement-${summary.dossierNumber || summary.id}.xlsx`);
     };
 
     const handleSaveNotary = async (e: React.FormEvent) => {
@@ -659,7 +769,23 @@ const PretRequestDetailPage: React.FC = () => {
                             Contrat {detail.contract.contractNumber} &amp; Tableau d’amortissement (
                             {detail.contract.schedule.length} échéances)
                         </h3>
-                        <span className="pret-badge success">{detail.contract.status}</span>
+                        <div className="pret-actions">
+                            <span className="pret-badge success">{detail.contract.status}</span>
+                            <button
+                                type="button"
+                                className="pret-btn secondary small"
+                                onClick={handleExportAmortizationExcel}
+                            >
+                                <PretIcon name="download" size={13} /> Excel
+                            </button>
+                            <button
+                                type="button"
+                                className="pret-btn navy small"
+                                onClick={handleExportAmortizationPdf}
+                            >
+                                <PretIcon name="download" size={13} /> Télécharger PDF
+                            </button>
+                        </div>
                     </div>
                     <div className="pret-table-scroll" style={{ maxHeight: 340 }}>
                             <table className="pret-table pret-table-sticky">
@@ -700,7 +826,23 @@ const PretRequestDetailPage: React.FC = () => {
                         <h3 className="pret-panel-title" style={{ margin: 0 }}>
                             Tableau d’amortissement prévisionnel ({detail.previewSchedule.length} échéances)
                         </h3>
-                        <span className="pret-badge">Prévisionnel</span>
+                        <div className="pret-actions">
+                            <span className="pret-badge">Prévisionnel</span>
+                            <button
+                                type="button"
+                                className="pret-btn secondary small"
+                                onClick={handleExportAmortizationExcel}
+                            >
+                                <PretIcon name="download" size={13} /> Excel
+                            </button>
+                            <button
+                                type="button"
+                                className="pret-btn navy small"
+                                onClick={handleExportAmortizationPdf}
+                            >
+                                <PretIcon name="download" size={13} /> Télécharger PDF
+                            </button>
+                        </div>
                     </div>
                     <div className="pret-table-scroll" style={{ maxHeight: 340 }}>
                         <table className="pret-table pret-table-sticky">
