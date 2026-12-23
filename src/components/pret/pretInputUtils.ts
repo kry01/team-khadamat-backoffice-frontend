@@ -176,16 +176,27 @@ export function validateParametricConfig(
     if (mode === 'prestation' && !config.campaignTitle?.trim()) {
         byTab.info.push('Le titre de la campagne (FR) est obligatoire.');
     }
+    if (config.startTime && !config.startDate) {
+        byTab.info.push('Veuillez renseigner la date d’ouverture avant de définir une heure d’ouverture.');
+    }
+    if (config.endTime && !config.endDate) {
+        byTab.info.push('Veuillez renseigner la date de clôture avant de définir une heure de clôture.');
+    }
+    if (config.startTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(config.startTime)) {
+        byTab.info.push('L’heure d’ouverture doit respecter le format 24h (HH:mm).');
+    }
+    if (config.endTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(config.endTime)) {
+        byTab.info.push('L’heure de clôture doit respecter le format 24h (HH:mm).');
+    }
     if (config.startDate && config.endDate) {
         if (config.endDate < config.startDate) {
             byTab.info.push('La date de clôture doit être postérieure ou égale à la date d’ouverture.');
-        } else if (
-            config.endDate === config.startDate &&
-            config.startTime &&
-            config.endTime &&
-            config.endTime <= config.startTime
-        ) {
-            byTab.info.push('L’heure de clôture doit être postérieure à l’heure d’ouverture.');
+        } else if (config.endDate === config.startDate) {
+            const effStart = config.startTime || '00:00';
+            const effEnd = config.endTime || '23:59';
+            if (effEnd <= effStart) {
+                byTab.info.push('L’heure de clôture doit être strictement postérieure à l’heure d’ouverture.');
+            }
         }
     }
 

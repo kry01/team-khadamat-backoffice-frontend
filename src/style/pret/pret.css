@@ -1936,6 +1936,270 @@
   margin: 4px 6px;
 }
 
+/* Unified 24h Date & Time Input */
+.pret-dt24 {
+  position: relative;
+  width: 100%;
+}
+
+.pret-dt24-input {
+  width: 100%;
+  min-height: 39px;
+  padding: 7px 10px 7px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  font-size: 13.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.pret-dt24-input:hover:not(.disabled) {
+  border-color: #b7ccd5;
+}
+
+.pret-dt24-input.open,
+.pret-dt24-input:focus-visible {
+  outline: none;
+  border-color: var(--fos-cyan);
+  box-shadow: 0 0 0 3px rgba(4, 173, 191, 0.14);
+}
+
+.pret-dt24-input.invalid {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px rgba(166, 46, 65, 0.12);
+}
+
+.pret-dt24-input.disabled {
+  background: #f1f5f8;
+  color: #5C707C;
+  cursor: not-allowed;
+  border-color: #d6e1e6;
+}
+
+.pret-dt24-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pret-dt24-value.placeholder {
+  color: #8aa0ac;
+  font-weight: 400;
+}
+
+.pret-dt24-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.pret-dt24-clear {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.pret-dt24-clear:hover {
+  background: #edf3f6;
+  color: var(--danger);
+}
+
+.pret-dt24-badge24 {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #eaf4f7;
+  color: var(--fos-navy);
+}
+
+.pret-dt24-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 90;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 14px 34px rgba(2, 55, 79, 0.16);
+  padding: 12px;
+  width: 380px;
+  max-width: calc(100vw - 32px);
+}
+
+.pret-dt24-grid {
+  display: grid;
+  grid-template-columns: 1fr 124px;
+  gap: 12px;
+}
+
+.pret-dt24-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.pret-dt24-cal-head strong {
+  font-size: 13px;
+  color: var(--fos-navy);
+}
+
+.pret-dt24-nav {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pret-dt24-nav:hover {
+  background: #eff6f9;
+  border-color: var(--fos-cyan);
+}
+
+.pret-dt24-weekdays,
+.pret-dt24-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  text-align: center;
+}
+
+.pret-dt24-weekdays span {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 3px 0;
+}
+
+.pret-dt24-day {
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pret-dt24-day:hover:not(:disabled) {
+  background: #eaf4f7;
+  color: var(--fos-navy);
+}
+
+.pret-dt24-day.today {
+  border-color: var(--fos-cyan);
+  font-weight: 700;
+}
+
+.pret-dt24-day.selected {
+  background: var(--fos-navy);
+  color: #fff;
+  font-weight: 700;
+}
+
+.pret-dt24-day:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+.pret-dt24-time {
+  border-left: 1px solid var(--line);
+  padding-left: 10px;
+  display: flex;
+  flex-direction: column;
+}
+
+.pret-dt24-time-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fos-navy);
+  text-align: center;
+  margin-bottom: 6px;
+}
+
+.pret-dt24-time-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.pret-dt24-col-head {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+  text-align: center;
+  margin-bottom: 4px;
+}
+
+.pret-dt24-col-list {
+  max-height: 182px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 2px;
+}
+
+.pret-dt24-time-opt {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.pret-dt24-time-opt:hover {
+  background: #eaf4f7;
+  color: var(--fos-navy);
+}
+
+.pret-dt24-time-opt.selected {
+  background: var(--fos-pink);
+  color: #fff;
+  font-weight: 700;
+}
+
+.pret-dt24-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
 /* Role / View Tabs */
 .pret-tabs {
   display: inline-flex;

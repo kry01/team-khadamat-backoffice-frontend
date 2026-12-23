@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { pretReferentielApi } from '../../api/pret/pretApi';
+import { PretDateTime24Input } from './PretDateTime24Input';
 import type {
     PretAdvantageItem,
     PretChargeItem,
@@ -1559,49 +1560,62 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                         </>
                                     )}
                                     <div className="pret-field">
-                                        <label>Date d’ouverture {mode === 'type' ? '(par défaut)' : ''}</label>
-                                        <input
-                                            type="date"
-                                            value={config.startDate || ''}
+                                        <label>
+                                            Date et heure d’ouverture {mode === 'type' ? '(par défaut)' : ''}
+                                        </label>
+                                        <PretDateTime24Input
+                                            date={config.startDate}
+                                            time={config.startTime}
+                                            defaultTime="00:00"
                                             disabled={!canWrite}
-                                            onChange={(e) =>
-                                                onChange({ ...config, startDate: e.target.value || null })
+                                            onChange={(nextDate, nextTime) =>
+                                                onChange({
+                                                    ...config,
+                                                    startDate: nextDate,
+                                                    startTime: nextTime,
+                                                })
                                             }
                                         />
                                     </div>
                                     <div className="pret-field">
-                                        <label>Heure d’ouverture {mode === 'type' ? '(par défaut)' : ''}</label>
-                                        <input
-                                            type="time"
-                                            value={config.startTime || ''}
+                                        <label>
+                                            Date et heure de clôture {mode === 'type' ? '(par défaut)' : ''}
+                                        </label>
+                                        <PretDateTime24Input
+                                            date={config.endDate}
+                                            time={config.endTime}
+                                            minDate={config.startDate}
+                                            defaultTime="23:59"
                                             disabled={!canWrite}
-                                            onChange={(e) =>
-                                                onChange({ ...config, startTime: e.target.value || null })
+                                            invalid={Boolean(
+                                                config.startDate &&
+                                                    config.endDate &&
+                                                    (config.endDate < config.startDate ||
+                                                        (config.endDate === config.startDate &&
+                                                            (config.endTime || '23:59') <=
+                                                                (config.startTime || '00:00')))
+                                            )}
+                                            onChange={(nextDate, nextTime) =>
+                                                onChange({
+                                                    ...config,
+                                                    endDate: nextDate,
+                                                    endTime: nextTime,
+                                                })
                                             }
                                         />
-                                    </div>
-                                    <div className="pret-field">
-                                        <label>Date de clôture {mode === 'type' ? '(par défaut)' : ''}</label>
-                                        <input
-                                            type="date"
-                                            min={config.startDate || undefined}
-                                            value={config.endDate || ''}
-                                            disabled={!canWrite}
-                                            onChange={(e) =>
-                                                onChange({ ...config, endDate: e.target.value || null })
-                                            }
-                                        />
-                                    </div>
-                                    <div className="pret-field">
-                                        <label>Heure de clôture {mode === 'type' ? '(par défaut)' : ''}</label>
-                                        <input
-                                            type="time"
-                                            value={config.endTime || ''}
-                                            disabled={!canWrite}
-                                            onChange={(e) =>
-                                                onChange({ ...config, endTime: e.target.value || null })
-                                            }
-                                        />
+                                        {config.startDate &&
+                                            config.endDate &&
+                                            (config.endDate < config.startDate ? (
+                                                <span className="pret-field-error">
+                                                    La date de clôture ne peut pas être antérieure à la date d’ouverture.
+                                                </span>
+                                            ) : config.endDate === config.startDate &&
+                                              (config.endTime || '23:59') <= (config.startTime || '00:00') ? (
+                                                <span className="pret-field-error">
+                                                    L’heure de clôture doit être strictement postérieure à l’heure
+                                                    d’ouverture.
+                                                </span>
+                                            ) : null)}
                                     </div>
                                     <div className="pret-field">
                                         <label>Nature de la prestation *</label>
