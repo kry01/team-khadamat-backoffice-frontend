@@ -136,6 +136,10 @@ export const pretDemandeApi = {
         apiClient
             .get<BoDemandeListItem[]>('/pret/backoffice/demandes', { params: { q, status } })
             .then((r) => r.data),
+    exportAll: (q = '', status = 'all') =>
+        apiClient
+            .get<Record<string, unknown>[]>('/pret/backoffice/demandes/export', { params: { q, status } })
+            .then((r) => r.data),
     getById: (id: number) =>
         apiClient.get<BoDemandeDetail>(`/pret/backoffice/demandes/${id}`).then((r) => r.data),
     executeTransition: (id: number, payload: ExecuteTransitionPayload) =>

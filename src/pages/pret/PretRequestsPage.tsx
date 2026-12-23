@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import * as XLSX from 'xlsx';
 import { extractPretError, pretDemandeApi } from '../../api/pret/pretApi';
 import type { BoDemandeListItem } from '../../model/pret/pretTypes';
 import { formatDh } from '../../components/pret/pretInputUtils';
 import { PretIcon } from '../../components/pret/PretIcon';
+import { usePretToast } from '../../components/pret/PretToast';
 
 const STATUS_OPTIONS = [
     { value: 'all', label: 'Tous les statuts' },
@@ -32,10 +34,12 @@ const ROLE_LABELS: Record<string, string> = {
 
 const PretRequestsPage: React.FC = () => {
     const navigate = useNavigate();
+    const toast = usePretToast();
     const [q, setQ] = useState('');
     const [status, setStatus] = useState('all');
     const [items, setItems] = useState<BoDemandeListItem[]>([]);
     const [loading, setLoading] = useState(true);
+    const [exporting, setExporting] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     const load = async () => {
@@ -58,6 +62,28 @@ const PretRequestsPage: React.FC = () => {
         return () => clearTimeout(timer);
     }, [q, status]);
 
+    const handleExportExcel = async () => {
+        if (exporting) return;
+        setExporting(true);
+        try {
+            const rows = await pretDemandeApi.exportAll(q, status);
+            if (!rows || rows.length === 0) {
+                toast.warning('Aucune demande', 'Aucune demande ne correspond aux filtres actuels.');
+                return;
+            }
+            const ws = XLSX.utils.json_to_sheet(rows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Demandes');
+            const today = new Date().toISOString().slice(0, 10);
+            XLSX.writeFile(wb, `export-demandes-pret-${today}.xlsx`);
+            toast.success('Export terminé', `${rows.length} demande${rows.length > 1 ? 's' : ''} exportée${rows.length > 1 ? 's' : ''}.`);
+        } catch (err) {
+            toast.error('Export impossible', extractPretError(err));
+        } finally {
+            setExporting(false);
+        }
+    };
+
     const badgeClass = (kind?: string) => {
         if (kind === 'success') return 'success';
         if (kind === 'warning') return 'warning';
@@ -75,9 +101,20 @@ const PretRequestsPage: React.FC = () => {
                         financière DAF.
                     </p>
                 </div>
-                <button type="button" className="pret-btn secondary small" onClick={load} disabled={loading}>
-                    <PretIcon name="refresh" size={14} /> Actualiser
-                </button>
+                <div className="pret-actions">
+                    <button
+                        type="button"
+                        className="pret-btn navy small"
+                        onClick={handleExportExcel}
+                        disabled={loading || exporting || items.length === 0}
+                    >
+                        <PretIcon name="download" size={14} />{' '}
+                        {exporting ? 'Export en cours…' : 'Exporter Excel'}
+                    </button>
+                    <button type="button" className="pret-btn secondary small" onClick={load} disabled={loading}>
+                        <PretIcon name="restore" size={14} /> Actualiser
+                    </button>
+                </div>
             </div>
 
             {error && <div className="pret-alert danger">{error}</div>}
