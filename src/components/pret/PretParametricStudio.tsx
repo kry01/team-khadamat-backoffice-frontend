@@ -1570,6 +1570,17 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                         />
                                     </div>
                                     <div className="pret-field">
+                                        <label>Heure d’ouverture {mode === 'type' ? '(par défaut)' : ''}</label>
+                                        <input
+                                            type="time"
+                                            value={config.startTime || ''}
+                                            disabled={!canWrite}
+                                            onChange={(e) =>
+                                                onChange({ ...config, startTime: e.target.value || null })
+                                            }
+                                        />
+                                    </div>
+                                    <div className="pret-field">
                                         <label>Date de clôture {mode === 'type' ? '(par défaut)' : ''}</label>
                                         <input
                                             type="date"
@@ -1578,6 +1589,17 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                             disabled={!canWrite}
                                             onChange={(e) =>
                                                 onChange({ ...config, endDate: e.target.value || null })
+                                            }
+                                        />
+                                    </div>
+                                    <div className="pret-field">
+                                        <label>Heure de clôture {mode === 'type' ? '(par défaut)' : ''}</label>
+                                        <input
+                                            type="time"
+                                            value={config.endTime || ''}
+                                            disabled={!canWrite}
+                                            onChange={(e) =>
+                                                onChange({ ...config, endTime: e.target.value || null })
                                             }
                                         />
                                     </div>

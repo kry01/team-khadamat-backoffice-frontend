@@ -176,8 +176,17 @@ export function validateParametricConfig(
     if (mode === 'prestation' && !config.campaignTitle?.trim()) {
         byTab.info.push('Le titre de la campagne (FR) est obligatoire.');
     }
-    if (config.startDate && config.endDate && config.endDate < config.startDate) {
-        byTab.info.push('La date de clôture doit être postérieure ou égale à la date d’ouverture.');
+    if (config.startDate && config.endDate) {
+        if (config.endDate < config.startDate) {
+            byTab.info.push('La date de clôture doit être postérieure ou égale à la date d’ouverture.');
+        } else if (
+            config.endDate === config.startDate &&
+            config.startTime &&
+            config.endTime &&
+            config.endTime <= config.startTime
+        ) {
+            byTab.info.push('L’heure de clôture doit être postérieure à l’heure d’ouverture.');
+        }
     }
 
     // Tab 2: custom-params

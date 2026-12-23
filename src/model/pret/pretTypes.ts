@@ -166,7 +166,9 @@ export interface PretParametricConfig {
     campaignTitle: string;
     campaignTitleAr?: string | null;
     startDate?: string | null;
+    startTime?: string | null;
     endDate?: string | null;
+    endTime?: string | null;
     description?: string | null;
     descriptionAr?: string | null;
     annualRate: string;
@@ -231,7 +233,9 @@ export interface PretVersionSummary {
     campaignTitleAr?: string | null;
     status: string;
     startDate?: string | null;
+    startTime?: string | null;
     endDate?: string | null;
+    endTime?: string | null;
     annualRate: string;
     budget?: string | null;
     frontStepsCount: number;
@@ -611,7 +615,9 @@ export interface BoDemandeDetail {
     processingFee?: number | null;
     insuranceAmount?: number | null;
     startDate?: string | null;
+    startTime?: string | null;
     endDate?: string | null;
+    endTime?: string | null;
     lastMessage?: string | null;
     customParameters: Record<string, string>;
     documents: BoDemandeDocument[];
