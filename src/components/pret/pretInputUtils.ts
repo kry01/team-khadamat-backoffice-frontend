@@ -1,6 +1,27 @@
 import type React from 'react';
 import type { PretParametricConfig } from '../../model/pret/pretTypes';
 
+export function formatDateFr(val: string | null | undefined): string {
+    if (!val) return '—';
+    const trimmed = val.trim();
+    if (/^\d{2}\/\d{2}\/\d{4}$/.test(trimmed)) return trimmed;
+    const iso = trimmed.slice(0, 10);
+    const parts = iso.split('-');
+    if (parts.length !== 3) return trimmed;
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+export function formatDateTimeFr(val: string | null | undefined): string {
+    if (!val) return '—';
+    const datePart = formatDateFr(val);
+    const timePart = val.includes('T')
+        ? val.split('T')[1]?.slice(0, 5)
+        : val.includes(' ')
+        ? val.split(' ')[1]?.slice(0, 5)
+        : '';
+    return timePart ? `${datePart} à ${timePart}` : datePart;
+}
+
 export type PretValidationTab =
     | 'info'
     | 'custom-params'

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { extractPretError, pretDemandeApi } from '../../api/pret/pretApi';
 import type { BoDemandeListItem } from '../../model/pret/pretTypes';
-import { formatDh } from '../../components/pret/pretInputUtils';
+import { formatDateFr, formatDh } from '../../components/pret/pretInputUtils';
 import { PretIcon } from '../../components/pret/PretIcon';
 import { usePretToast } from '../../components/pret/PretToast';
 
@@ -177,7 +177,7 @@ const PretRequestsPage: React.FC = () => {
                                     <tr key={item.id}>
                                         <td>
                                             <strong>{item.dossierNumber}</strong>
-                                            <span className="pret-sub">{item.submittedDate || '—'}</span>
+                                            <span className="pret-sub">{formatDateFr(item.submittedDate)}</span>
                                         </td>
                                         <td>
                                             <strong>{item.prestationLabel}</strong>

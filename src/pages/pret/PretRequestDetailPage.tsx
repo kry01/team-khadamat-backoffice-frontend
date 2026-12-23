@@ -7,7 +7,7 @@ import { extractPretError, pretDemandeApi, pretReferentielApi } from '../../api/
 import { PretIcon } from '../../components/pret/PretIcon';
 import { PretModal } from '../../components/pret/PretModal';
 import { usePretToast } from '../../components/pret/PretToast';
-import { formatDh } from '../../components/pret/pretInputUtils';
+import { formatDateFr, formatDateTimeFr, formatDh } from '../../components/pret/pretInputUtils';
 import { usePretAccess } from '../../hooks/pret/PretAccessContext';
 import type {
     BoAvailableTransition,
@@ -307,7 +307,7 @@ const PretRequestDetailPage: React.FC = () => {
                     </div>
                     <small style={{ display: 'block', marginTop: 6 }}>
                         {s.prestationLabel}
-                        {s.campaignTitle ? ` · ${s.campaignTitle}` : ''} · Déposé le {s.submittedDate || '—'}
+                        {s.campaignTitle ? ` · ${s.campaignTitle}` : ''} · Déposé le {formatDateFr(s.submittedDate)}
                     </small>
                 </div>
 
@@ -804,7 +804,7 @@ const PretRequestDetailPage: React.FC = () => {
                                     {detail.contract.schedule.map((line) => (
                                         <tr key={line.number}>
                                             <td>{line.number}</td>
-                                            <td>{line.dueDate}</td>
+                                            <td>{formatDateFr(line.dueDate)}</td>
                                             <td>
                                                 <strong>{formatDh(line.amount)}</strong>
                                             </td>
@@ -860,7 +860,7 @@ const PretRequestDetailPage: React.FC = () => {
                                 {detail.previewSchedule.map((line) => (
                                     <tr key={line.number}>
                                         <td>#{line.number}</td>
-                                        <td>{line.dueDate}</td>
+                                        <td>{formatDateFr(line.dueDate)}</td>
                                         <td>
                                             <strong>{formatDh(line.amount)}</strong>
                                         </td>
@@ -928,7 +928,7 @@ const PretRequestDetailPage: React.FC = () => {
                                     <div className="pret-spread" style={{ gap: 8, flexWrap: 'wrap' }}>
                                         <strong style={{ color: 'var(--fos-navy)' }}>{h.backofficeLabel}</strong>
                                         <small className="pret-sub">
-                                            {h.actionAtUtc?.replace('T', ' ').slice(0, 16)}
+                                            {formatDateTimeFr(h.actionAtUtc)}
                                         </small>
                                     </div>
                                     <small className="pret-sub" style={{ display: 'block', marginTop: 2 }}>
