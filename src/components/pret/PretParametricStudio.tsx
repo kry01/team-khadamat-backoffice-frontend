@@ -8,6 +8,7 @@ import type {
     PretCustomParamItem,
     PretDocumentItem,
     PretParametricConfig,
+    PretQuotaAugmentationEntry,
     PretRangeItem,
     PretReferentielCatalog,
     PretReferentielItem,
@@ -263,177 +264,296 @@ interface ConfirmState {
     onConfirm: () => void;
 }
 
-interface BudgetFieldWithAugmentationProps {
+interface QuotaFieldWithAugmentationProps {
+    kind: 'BUDGET' | 'PLACES';
     label: string;
-    value: string | null | undefined;
-    previousValue: string | null | undefined;
-    augmentation: string | null | undefined;
+    value: string | number | null | undefined;
+    previousValue?: string | null | undefined;
+    augmentation?: string | null | undefined;
+    history?: PretQuotaAugmentationEntry[] | null | undefined;
     canWrite: boolean;
     allowAugment: boolean;
     onDirectChange: (nextVal: string | null) => void;
-    onAugmentChange: (nextTotal: string, prevVal: string, augVal: string) => void;
-    onCancelAugment: (restoredVal: string) => void;
+    onApplyAugment: (
+        nextTotal: string,
+        nextHistory: PretQuotaAugmentationEntry[],
+        lastPrev: string,
+        lastAdded: string
+    ) => void;
+    onUndoLastAugment: (
+        restoredTotal: string,
+        nextHistory: PretQuotaAugmentationEntry[],
+        lastPrev: string | null,
+        lastAdded: string | null
+    ) => void;
 }
 
-const BudgetFieldWithAugmentation: React.FC<BudgetFieldWithAugmentationProps> = ({
+const QuotaFieldWithAugmentation: React.FC<QuotaFieldWithAugmentationProps> = ({
+    kind,
     label,
     value,
     previousValue,
     augmentation,
+    history,
     canWrite,
     allowAugment,
     onDirectChange,
-    onAugmentChange,
-    onCancelAugment,
+    onApplyAugment,
+    onUndoLastAugment,
 }) => {
-    const hasSavedAug = Boolean(previousValue && augmentation && Number(augmentation) > 0);
+    const isBudget = kind === 'BUDGET';
+    const formatVal = (v: string | number) =>
+        isBudget ? formatDh(String(v)) : `${Number(v || 0)} place${Number(v || 0) > 1 ? 's' : ''}`;
+
+    const entries: PretQuotaAugmentationEntry[] = React.useMemo(() => {
+        if (history && history.length > 0) return history;
+        if (previousValue && augmentation && Number(augmentation) > 0) {
+            const prev = Number(previousValue);
+            const added = Number(augmentation);
+            return [
+                {
+                    previousValue: String(prev),
+                    addedAmount: String(added),
+                    newTotal: String(prev + added),
+                    createdAt: null,
+                },
+            ];
+        }
+        return [];
+    }, [history, previousValue, augmentation]);
+
     const [augmentOpen, setAugmentOpen] = useState(false);
+    const [pendingAdd, setPendingAdd] = useState('');
 
     const currentNum = Number(value || 0);
-    const showAugPanel = augmentOpen || hasSavedAug;
-    const baseOldNum = hasSavedAug ? Number(previousValue || 0) : currentNum;
-    const augNum = hasSavedAug ? Number(augmentation || 0) : 0;
-    const computedTotal = baseOldNum + augNum;
+    const addedNum = Number(pendingAdd || 0);
+    const previewTotal = currentNum + (addedNum > 0 ? addedNum : 0);
 
-    const startNewAugment = () => {
-        if (!canWrite) return;
-        const base = value && Number(value) > 0 ? String(Number(value)) : '0';
-        setAugmentOpen(true);
-        onAugmentChange(base, base, '0');
+    const handleConfirmAugment = () => {
+        if (!canWrite || addedNum <= 0) return;
+        const nextTotal = String(currentNum + addedNum);
+        const nowStr = new Date().toLocaleString('fr-FR', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+        });
+        const newEntry: PretQuotaAugmentationEntry = {
+            previousValue: String(currentNum),
+            addedAmount: String(addedNum),
+            newTotal,
+            createdAt: nowStr,
+        };
+        const nextHistory = [...entries, newEntry];
+        onApplyAugment(nextTotal, nextHistory, newEntry.previousValue, newEntry.addedAmount);
+        setPendingAdd('');
+        setAugmentOpen(false);
     };
 
-    if (!showAugPanel) {
-        return (
-            <div className="pret-field full">
-                <div className="pret-spread" style={{ flexWrap: 'wrap', gap: 8 }}>
-                    <label style={{ margin: 0 }}>{label}</label>
-                    {allowAugment && (
-                        <button
-                            type="button"
-                            className="pret-btn small navy"
-                            disabled={!canWrite || currentNum <= 0}
-                            title={
-                                !canWrite
-                                    ? 'Désactivez d’abord la prestation pour ajuster le budget'
-                                    : currentNum <= 0
-                                        ? 'Saisissez d’abord un budget initial supérieur à 0 DH'
-                                        : 'Augmenter le budget en conservant l’historique de l’ancien montant'
-                            }
-                            onClick={startNewAugment}
-                        >
-                            <PretIcon name="plus" size={14} /> Augmenter le budget
-                        </button>
-                    )}
-                </div>
-                <div style={{ maxWidth: 360 }}>
-                    <input
-                        type="number"
-                        min={0}
-                        step="1000"
-                        value={value || ''}
-                        disabled={!canWrite}
-                        onKeyDown={(e) => preventNegativeKeyDown(e, true)}
-                        onChange={(e) => {
-                            const v = sanitizeNonNegativeString(e.target.value, true);
-                            onDirectChange(v || null);
-                        }}
-                    />
-                </div>
-                {value && <span className="pret-format-hint">{formatDh(value)}</span>}
-            </div>
+    const handleUndoLast = () => {
+        if (!canWrite || entries.length === 0) return;
+        const last = entries[entries.length - 1];
+        const remaining = entries.slice(0, -1);
+        const prevEntry = remaining.length > 0 ? remaining[remaining.length - 1] : null;
+        onUndoLastAugment(
+            last.previousValue,
+            remaining,
+            prevEntry ? prevEntry.previousValue : null,
+            prevEntry ? prevEntry.addedAmount : null
         );
-    }
+    };
 
     return (
         <div className="pret-field full">
-            <div className="pret-spread" style={{ marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
-                <label style={{ margin: 0 }}>{label} — Ajustement / Augmentation</label>
-                {canWrite && (
-                    <div className="pret-actions" style={{ gap: 6 }}>
-                        {hasSavedAug && (
-                            <button
-                                type="button"
-                                className="pret-btn small secondary"
-                                onClick={startNewAugment}
-                                title="Appliquer une nouvelle augmentation sur le budget total actuel"
-                            >
-                                <PretIcon name="plus" size={13} /> Nouvelle augmentation
-                            </button>
-                        )}
-                        <button
-                            type="button"
-                            className="pret-btn small ghost"
-                            onClick={() => {
-                                setAugmentOpen(false);
-                                onCancelAugment(String(baseOldNum));
-                            }}
-                        >
-                            Annuler l’augmentation
-                        </button>
-                    </div>
+            <div className="pret-spread" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
+                <label style={{ margin: 0 }}>{label}</label>
+                {allowAugment && !augmentOpen && (
+                    <button
+                        type="button"
+                        className="pret-btn small navy"
+                        disabled={!canWrite || currentNum <= 0}
+                        title={
+                            !canWrite
+                                ? `Désactivez d’abord la prestation pour ajuster ${isBudget ? 'le budget' : 'les places'}`
+                                : currentNum <= 0
+                                    ? `Saisissez d’abord ${isBudget ? 'un budget initial supérieur à 0 DH' : 'un nombre initial de places supérieur à 0'}`
+                                    : `Augmenter ${isBudget ? 'le budget' : 'le nombre de places'} en conservant l’historique de chaque augmentation`
+                        }
+                        onClick={() => {
+                            setPendingAdd('');
+                            setAugmentOpen(true);
+                        }}
+                    >
+                        <PretIcon name="plus" size={14} />{' '}
+                        {isBudget ? 'Augmenter le budget' : 'Augmenter les places'}
+                    </button>
                 )}
             </div>
 
-            <div
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
-                    gap: 12,
-                    padding: '12px 14px',
-                    borderRadius: 10,
-                    background: '#f8fbfc',
-                    border: '1px solid var(--line)',
-                }}
-            >
-                <div className="pret-field">
-                    <label>Ancien budget (DH)</label>
-                    <input value={formatDh(String(baseOldNum))} disabled />
-                </div>
+            <div style={{ maxWidth: 360 }}>
+                <input
+                    type="number"
+                    min={0}
+                    step={isBudget ? '1000' : '1'}
+                    value={value ?? ''}
+                    disabled={!canWrite || augmentOpen}
+                    onKeyDown={(e) => preventNegativeKeyDown(e, isBudget)}
+                    onChange={(e) => {
+                        const v = sanitizeNonNegativeString(e.target.value, isBudget);
+                        onDirectChange(v || null);
+                    }}
+                />
+            </div>
+            {value !== null && value !== undefined && String(value) !== '' && (
+                <span className="pret-format-hint">{formatVal(value)}</span>
+            )}
 
-                <div className="pret-field">
-                    <label>Montant d’augmentation (+ DH)</label>
-                    <input
-                        type="number"
-                        min={0}
-                        step="1000"
-                        placeholder="Ex. 50000"
-                        value={augmentation ?? ''}
-                        disabled={!canWrite}
-                        onKeyDown={(e) => preventNegativeKeyDown(e, true)}
-                        onChange={(e) => {
-                            const augStr = sanitizeNonNegativeString(e.target.value, true);
-                            const nextAug = Number(augStr || 0);
-                            const nextTotal = baseOldNum + nextAug;
-                            onAugmentChange(String(nextTotal), String(baseOldNum), augStr || '0');
-                        }}
-                    />
-                    {augmentation && Number(augmentation) > 0 && (
-                        <span className="pret-format-hint" style={{ color: 'var(--fos-pink)' }}>
-                            + {formatDh(augmentation)}
-                        </span>
-                    )}
-                </div>
-
-                <div className="pret-field">
-                    <label>Nouveau budget total (DH)</label>
+            {augmentOpen && canWrite && (
+                <div
+                    style={{
+                        marginTop: 10,
+                        padding: '12px 14px',
+                        borderRadius: 10,
+                        background: '#f8fbfc',
+                        border: '1px solid var(--fos-cyan)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                    }}
+                >
                     <div
                         style={{
-                            padding: '9px 12px',
-                            borderRadius: 9,
-                            background: '#eefaf3',
-                            border: '1px solid #b7e4c7',
-                            color: 'var(--success)',
-                            fontWeight: 750,
-                            fontSize: 15,
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                            gap: 12,
                         }}
                     >
-                        {formatDh(String(computedTotal))}
+                        <div className="pret-field">
+                            <label>{isBudget ? 'Budget actuel (DH)' : 'Places actuelles'}</label>
+                            <input value={formatVal(currentNum)} disabled />
+                        </div>
+                        <div className="pret-field">
+                            <label>
+                                {isBudget ? 'Montant à ajouter (+ DH)' : 'Places à ajouter (+)'}
+                            </label>
+                            <input
+                                type="number"
+                                min={1}
+                                step={isBudget ? '1000' : '1'}
+                                placeholder={isBudget ? 'Ex. 50000' : 'Ex. 20'}
+                                value={pendingAdd}
+                                onKeyDown={(e) => preventNegativeKeyDown(e, isBudget)}
+                                onChange={(e) =>
+                                    setPendingAdd(sanitizeNonNegativeString(e.target.value, isBudget))
+                                }
+                                autoFocus
+                            />
+                        </div>
+                        <div className="pret-field">
+                            <label>{isBudget ? 'Nouveau budget total' : 'Nouveau total places'}</label>
+                            <div
+                                style={{
+                                    padding: '9px 12px',
+                                    borderRadius: 9,
+                                    background: '#eefaf3',
+                                    border: '1px solid #b7e4c7',
+                                    color: 'var(--success)',
+                                    fontWeight: 750,
+                                    fontSize: 14.5,
+                                }}
+                            >
+                                {formatVal(previewTotal)}
+                            </div>
+                        </div>
                     </div>
-                    <span className="pret-format-hint">
-                        {formatDh(String(baseOldNum))} + {formatDh(String(augNum))}
-                    </span>
+
+                    <div className="pret-actions" style={{ justifyContent: 'flex-end', gap: 8 }}>
+                        <button
+                            type="button"
+                            className="pret-btn small secondary"
+                            onClick={() => {
+                                setPendingAdd('');
+                                setAugmentOpen(false);
+                            }}
+                        >
+                            Annuler
+                        </button>
+                        <button
+                            type="button"
+                            className="pret-btn small"
+                            disabled={addedNum <= 0}
+                            onClick={handleConfirmAugment}
+                        >
+                            <PretIcon name="check" size={14} /> Appliquer l’augmentation
+                        </button>
+                    </div>
                 </div>
-            </div>
+            )}
+
+            {entries.length > 0 && (
+                <div
+                    style={{
+                        marginTop: 10,
+                        padding: '10px 12px',
+                        borderRadius: 10,
+                        background: '#f8fbfc',
+                        border: '1px solid var(--line)',
+                    }}
+                >
+                    <div className="pret-spread" style={{ marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
+                        <strong style={{ fontSize: 12, color: 'var(--fos-navy)' }}>
+                            Historique des augmentations ({entries.length})
+                        </strong>
+                        {canWrite && (
+                            <button
+                                type="button"
+                                className="pret-btn small ghost"
+                                onClick={handleUndoLast}
+                                title="Annuler la dernière augmentation"
+                            >
+                                Annuler la dernière
+                            </button>
+                        )}
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                        {entries.map((entry, i) => (
+                            <div
+                                key={`${i}-${entry.newTotal}-${entry.addedAmount}`}
+                                style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: 8,
+                                    flexWrap: 'wrap',
+                                    fontSize: 12.5,
+                                    padding: '5px 8px',
+                                    borderRadius: 7,
+                                    background: '#ffffff',
+                                    border: '1px solid #e6eef2',
+                                }}
+                            >
+                                <span>
+                                    <strong style={{ color: 'var(--fos-navy)' }}>#{i + 1}</strong> ·{' '}
+                                    {formatVal(entry.previousValue)}{' '}
+                                    <strong style={{ color: 'var(--fos-pink)' }}>
+                                        + {formatVal(entry.addedAmount)}
+                                    </strong>{' '}
+                                    →{' '}
+                                    <strong style={{ color: 'var(--success)' }}>
+                                        {formatVal(entry.newTotal)}
+                                    </strong>
+                                </span>
+                                {entry.createdAt && (
+                                    <small style={{ color: 'var(--muted)', fontSize: 11.5 }}>
+                                        {entry.createdAt}
+                                    </small>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
         </div>
     );
 };
@@ -468,6 +588,8 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
     const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
     const [durationUnitOverrides, setDurationUnitOverrides] = useState<Record<string, 'YEARS' | 'MONTHS'>>({});
     const [repaymentInstModeOverrides, setRepaymentInstModeOverrides] = useState<Record<string, 'RANGE' | 'FIXED'>>({});
+    const [rangeQuotaModeOverrides, setRangeQuotaModeOverrides] = useState<Record<number, 'BUDGET' | 'PLACES'>>({});
+    const [modalRangeQuotaMode, setModalRangeQuotaMode] = useState<'BUDGET' | 'PLACES'>('BUDGET');
 
     useEffect(() => {
         let mounted = true;
@@ -1850,11 +1972,13 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                     <div className="pret-formgrid">
                                                         {(config.nature || 'PRET').toUpperCase() !== 'PRET_DON' ? (
                                                             (config.quotaMode || 'BUDGET').toUpperCase() === 'BUDGET' ? (
-                                                                <BudgetFieldWithAugmentation
+                                                                <QuotaFieldWithAugmentation
+                                                                    kind="BUDGET"
                                                                     label="Budget de la campagne (DH)"
                                                                     value={config.budget}
                                                                     previousValue={config.previousBudget}
                                                                     augmentation={config.budgetAugmentation}
+                                                                    history={config.budgetAugmentations}
                                                                     canWrite={canWrite}
                                                                     allowAugment={mode === 'prestation'}
                                                                     onDirectChange={(v) =>
@@ -1863,42 +1987,58 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                                             budget: v,
                                                                             previousBudget: null,
                                                                             budgetAugmentation: null,
+                                                                            budgetAugmentations: [],
                                                                         })
                                                                     }
-                                                                    onAugmentChange={(nextTotal, prevVal, augVal) =>
+                                                                    onApplyAugment={(nextTotal, nextHistory, lastPrev, lastAdded) =>
                                                                         onChange({
                                                                             ...config,
                                                                             budget: nextTotal,
-                                                                            previousBudget: prevVal,
-                                                                            budgetAugmentation: augVal,
+                                                                            previousBudget: lastPrev,
+                                                                            budgetAugmentation: lastAdded,
+                                                                            budgetAugmentations: nextHistory,
                                                                         })
                                                                     }
-                                                                    onCancelAugment={(restoredVal) =>
+                                                                    onUndoLastAugment={(restoredVal, nextHistory, lastPrev, lastAdded) =>
                                                                         onChange({
                                                                             ...config,
                                                                             budget: restoredVal,
-                                                                            previousBudget: null,
-                                                                            budgetAugmentation: null,
+                                                                            previousBudget: lastPrev,
+                                                                            budgetAugmentation: lastAdded,
+                                                                            budgetAugmentations: nextHistory,
                                                                         })
                                                                     }
                                                                 />
                                                             ) : (
-                                                                <div className="pret-field">
-                                                                    <label>Nombre de places</label>
-                                                                    <input
-                                                                        type="number"
-                                                                        min={0}
-                                                                        value={config.maxPlaces ?? ''}
-                                                                        disabled={!canWrite}
-                                                                        onKeyDown={(e) => preventNegativeKeyDown(e, false)}
-                                                                        onChange={(e) =>
-                                                                            onChange({
-                                                                                ...config,
-                                                                                maxPlaces: parseNonNegativeInt(e.target.value, 0),
-                                                                            })
-                                                                        }
-                                                                    />
-                                                                </div>
+                                                                <QuotaFieldWithAugmentation
+                                                                    kind="PLACES"
+                                                                    label="Nombre de places"
+                                                                    value={config.maxPlaces}
+                                                                    history={config.placesAugmentations}
+                                                                    canWrite={canWrite}
+                                                                    allowAugment={mode === 'prestation'}
+                                                                    onDirectChange={(v) =>
+                                                                        onChange({
+                                                                            ...config,
+                                                                            maxPlaces: v !== null ? parseNonNegativeInt(v, 0) : null,
+                                                                            placesAugmentations: [],
+                                                                        })
+                                                                    }
+                                                                    onApplyAugment={(nextTotal, nextHistory) =>
+                                                                        onChange({
+                                                                            ...config,
+                                                                            maxPlaces: parseNonNegativeInt(nextTotal, 0),
+                                                                            placesAugmentations: nextHistory,
+                                                                        })
+                                                                    }
+                                                                    onUndoLastAugment={(restoredVal, nextHistory) =>
+                                                                        onChange({
+                                                                            ...config,
+                                                                            maxPlaces: parseNonNegativeInt(restoredVal, 0),
+                                                                            placesAugmentations: nextHistory,
+                                                                        })
+                                                                    }
+                                                                />
                                                             )
                                                         ) : (config.quotaMode || 'BUDGET').toUpperCase() === 'BUDGET' ? (
                                                             <>
@@ -2451,8 +2591,9 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                             const calcMode = effKind === 'DON' && rawCalcMode === 'RANGE' ? 'FIXED' : rawCalcMode;
                             const modeOptions = effKind === 'DON' ? DON_CALC_MODE_OPTIONS : CALC_MODE_OPTIONS;
                             const isSeparateQuota = config.sharedQuota === false;
-                            const rangeQuotaMode =
-                                r.allocatedPlaces != null && !r.allocatedBudget ? 'PLACES' : 'BUDGET';
+                            const rangeQuotaMode: 'BUDGET' | 'PLACES' =
+                                rangeQuotaModeOverrides[idx] ??
+                                (r.allocatedPlaces != null && !r.allocatedBudget ? 'PLACES' : 'BUDGET');
 
                             return (
                                 <div key={idx} className="pret-soft-block" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -2574,8 +2715,13 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                             checked={rangeQuotaMode === 'BUDGET'}
                                                             disabled={!canWrite}
                                                             onChange={() => {
+                                                                setRangeQuotaModeOverrides((prev) => ({ ...prev, [idx]: 'BUDGET' }));
                                                                 const next = [...config.amountRanges];
-                                                                next[idx] = { ...r, allocatedPlaces: null };
+                                                                next[idx] = {
+                                                                    ...r,
+                                                                    allocatedPlaces: null,
+                                                                    allocatedPlacesAugmentations: [],
+                                                                };
                                                                 onChange({ ...config, amountRanges: next });
                                                             }}
                                                         />
@@ -2588,11 +2734,15 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                             checked={rangeQuotaMode === 'PLACES'}
                                                             disabled={!canWrite}
                                                             onChange={() => {
+                                                                setRangeQuotaModeOverrides((prev) => ({ ...prev, [idx]: 'PLACES' }));
                                                                 const next = [...config.amountRanges];
                                                                 next[idx] = {
                                                                     ...r,
                                                                     allocatedBudget: null,
-                                                                    allocatedPlaces: r.allocatedPlaces ?? 0,
+                                                                    previousAllocatedBudget: null,
+                                                                    allocatedBudgetAugmentation: null,
+                                                                    allocatedBudgetAugmentations: [],
+                                                                    allocatedPlaces: r.allocatedPlaces ?? null,
                                                                 };
                                                                 onChange({ ...config, amountRanges: next });
                                                             }}
@@ -2602,11 +2752,13 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                 </div>
                                                 <div className="pret-formgrid">
                                                     {rangeQuotaMode === 'BUDGET' ? (
-                                                        <BudgetFieldWithAugmentation
+                                                        <QuotaFieldWithAugmentation
+                                                            kind="BUDGET"
                                                             label="Budget alloué (DH)"
                                                             value={r.allocatedBudget}
                                                             previousValue={r.previousAllocatedBudget}
                                                             augmentation={r.allocatedBudgetAugmentation}
+                                                            history={r.allocatedBudgetAugmentations}
                                                             canWrite={canWrite}
                                                             allowAugment={mode === 'prestation'}
                                                             onDirectChange={(v) => {
@@ -2616,49 +2768,69 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                                     allocatedBudget: v,
                                                                     previousAllocatedBudget: null,
                                                                     allocatedBudgetAugmentation: null,
+                                                                    allocatedBudgetAugmentations: [],
                                                                 };
                                                                 onChange({ ...config, amountRanges: next });
                                                             }}
-                                                            onAugmentChange={(nextTotal, prevVal, augVal) => {
+                                                            onApplyAugment={(nextTotal, nextHistory, lastPrev, lastAdded) => {
                                                                 const next = [...config.amountRanges];
                                                                 next[idx] = {
                                                                     ...r,
                                                                     allocatedBudget: nextTotal,
-                                                                    previousAllocatedBudget: prevVal,
-                                                                    allocatedBudgetAugmentation: augVal,
+                                                                    previousAllocatedBudget: lastPrev,
+                                                                    allocatedBudgetAugmentation: lastAdded,
+                                                                    allocatedBudgetAugmentations: nextHistory,
                                                                 };
                                                                 onChange({ ...config, amountRanges: next });
                                                             }}
-                                                            onCancelAugment={(restoredVal) => {
+                                                            onUndoLastAugment={(restoredVal, nextHistory, lastPrev, lastAdded) => {
                                                                 const next = [...config.amountRanges];
                                                                 next[idx] = {
                                                                     ...r,
                                                                     allocatedBudget: restoredVal,
-                                                                    previousAllocatedBudget: null,
-                                                                    allocatedBudgetAugmentation: null,
+                                                                    previousAllocatedBudget: lastPrev,
+                                                                    allocatedBudgetAugmentation: lastAdded,
+                                                                    allocatedBudgetAugmentations: nextHistory,
                                                                 };
                                                                 onChange({ ...config, amountRanges: next });
                                                             }}
                                                         />
                                                     ) : (
-                                                        <div className="pret-field">
-                                                            <label>Places allouées</label>
-                                                            <input
-                                                                type="number"
-                                                                min={0}
-                                                                value={r.allocatedPlaces ?? ''}
-                                                                disabled={!canWrite}
-                                                                onKeyDown={(e) => preventNegativeKeyDown(e, false)}
-                                                                onChange={(e) => {
-                                                                    const next = [...config.amountRanges];
-                                                                    next[idx] = {
-                                                                        ...r,
-                                                                        allocatedPlaces: parseNonNegativeInt(e.target.value, 0),
-                                                                    };
-                                                                    onChange({ ...config, amountRanges: next });
-                                                                }}
-                                                            />
-                                                        </div>
+                                                        <QuotaFieldWithAugmentation
+                                                            kind="PLACES"
+                                                            label="Places allouées"
+                                                            value={r.allocatedPlaces}
+                                                            history={r.allocatedPlacesAugmentations}
+                                                            canWrite={canWrite}
+                                                            allowAugment={mode === 'prestation'}
+                                                            onDirectChange={(v) => {
+                                                                const next = [...config.amountRanges];
+                                                                next[idx] = {
+                                                                    ...r,
+                                                                    allocatedPlaces: v !== null ? parseNonNegativeInt(v, 0) : null,
+                                                                    allocatedPlacesAugmentations: [],
+                                                                };
+                                                                onChange({ ...config, amountRanges: next });
+                                                            }}
+                                                            onApplyAugment={(nextTotal, nextHistory) => {
+                                                                const next = [...config.amountRanges];
+                                                                next[idx] = {
+                                                                    ...r,
+                                                                    allocatedPlaces: parseNonNegativeInt(nextTotal, 0),
+                                                                    allocatedPlacesAugmentations: nextHistory,
+                                                                };
+                                                                onChange({ ...config, amountRanges: next });
+                                                            }}
+                                                            onUndoLastAugment={(restoredVal, nextHistory) => {
+                                                                const next = [...config.amountRanges];
+                                                                next[idx] = {
+                                                                    ...r,
+                                                                    allocatedPlaces: parseNonNegativeInt(restoredVal, 0),
+                                                                    allocatedPlacesAugmentations: nextHistory,
+                                                                };
+                                                                onChange({ ...config, amountRanges: next });
+                                                            }}
+                                                        />
                                                     )}
                                                 </div>
                                             </div>
@@ -5528,14 +5700,7 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                         </>
                                     )}
                                     {config.sharedQuota === false && (() => {
-                                        const draftQuotaMode: 'BUDGET' | 'PLACES' =
-                                            addModal.draft.allocatedPlaces != null &&
-                                                (!addModal.draft.allocatedBudget || addModal.draft.allocatedBudget === '')
-                                                ? 'PLACES'
-                                                : ((config.quotaMode || 'BUDGET').toUpperCase() === 'PLACES' &&
-                                                    (!addModal.draft.allocatedBudget || addModal.draft.allocatedBudget === ''))
-                                                    ? 'PLACES'
-                                                    : 'BUDGET';
+                                        const draftQuotaMode: 'BUDGET' | 'PLACES' = modalRangeQuotaMode;
                                         return (
                                             <div className="pret-field full" style={{ marginTop: 6 }}>
                                                 <label>Plafond alloué à cette formule</label>
@@ -5545,7 +5710,8 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                             type="radio"
                                                             name="modal_range_quota_mode"
                                                             checked={draftQuotaMode === 'BUDGET'}
-                                                            onChange={() =>
+                                                            onChange={() => {
+                                                                setModalRangeQuotaMode('BUDGET');
                                                                 setAddModal({
                                                                     ...addModal,
                                                                     draft: {
@@ -5553,8 +5719,8 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                                         allocatedPlaces: null,
                                                                         allocatedBudget: addModal.draft.allocatedBudget || '',
                                                                     },
-                                                                })
-                                                            }
+                                                                });
+                                                            }}
                                                         />
                                                         <span>Budget alloué (DH)</span>
                                                     </label>
@@ -5563,16 +5729,17 @@ export const PretParametricStudio: React.FC<PretParametricStudioProps> = ({
                                                             type="radio"
                                                             name="modal_range_quota_mode"
                                                             checked={draftQuotaMode === 'PLACES'}
-                                                            onChange={() =>
+                                                            onChange={() => {
+                                                                setModalRangeQuotaMode('PLACES');
                                                                 setAddModal({
                                                                     ...addModal,
                                                                     draft: {
                                                                         ...addModal.draft,
                                                                         allocatedBudget: '',
-                                                                        allocatedPlaces: addModal.draft.allocatedPlaces ?? 0,
+                                                                        allocatedPlaces: addModal.draft.allocatedPlaces ?? null,
                                                                     },
-                                                                })
-                                                            }
+                                                                });
+                                                            }}
                                                         />
                                                         <span>Nombre de places allouées</span>
                                                     </label>

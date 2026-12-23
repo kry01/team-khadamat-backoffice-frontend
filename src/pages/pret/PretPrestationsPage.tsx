@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { extractPretError, pretPrestationApi, pretTypeApi } from '../../api/pret/pretApi';
+import { extractPretError, pretPrestationApi, pretReferentielApi, pretTypeApi } from '../../api/pret/pretApi';
 import { PretArabicInput, PretArabicTextArea } from '../../components/pret/PretArabicInput';
 import { PretConfirmDialog } from '../../components/pret/PretConfirmDialog';
 import { PretIcon } from '../../components/pret/PretIcon';
@@ -10,6 +10,7 @@ import { parseNonNegativeInt, preventNegativeKeyDown } from '../../components/pr
 import { usePretAccess } from '../../hooks/pret/PretAccessContext';
 import type {
     PretPrestationItem,
+    PretReferentielItem,
     PretTypePrestation,
     SavePretPrestationPayload,
 } from '../../model/pret/pretTypes';
@@ -29,16 +30,21 @@ const EMPTY_FORM: SavePretPrestationPayload = {
     badgeAr: 'نسبة 0% · 2026',
     displayOrder: 1,
     active: true,
+    structureCode: '',
 };
 
 const PretPrestationsPage: React.FC = () => {
-    const { hasPermission } = usePretAccess();
+    const { access, hasPermission } = usePretAccess();
     const toast = usePretToast();
     const navigate = useNavigate();
     const canWrite = hasPermission('configuration:write');
+    const isGlobalScope =
+        !access || access.profil === 'ADMIN' || (access.profil === 'DAF' && !access.structureCode);
 
     const [types, setTypes] = useState<PretTypePrestation[]>([]);
     const [prestations, setPrestations] = useState<PretPrestationItem[]>([]);
+    const [structures, setStructures] = useState<PretReferentielItem[]>([]);
+    const [structureFilter, setStructureFilter] = useState('all');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
 
@@ -59,9 +65,14 @@ const PretPrestationsPage: React.FC = () => {
     const load = useCallback(async () => {
         setLoading(true);
         try {
-            const [typeList, prodList] = await Promise.all([pretTypeApi.list(), pretPrestationApi.list()]);
+            const [typeList, prodList, structList] = await Promise.all([
+                pretTypeApi.list(),
+                pretPrestationApi.list(),
+                pretReferentielApi.listStructures().catch(() => [] as PretReferentielItem[]),
+            ]);
             setTypes(typeList);
             setPrestations(prodList);
+            setStructures(structList);
         } catch (err) {
             toast.error('Erreur de chargement', extractPretError(err));
         } finally {
@@ -82,6 +93,7 @@ const PretPrestationsPage: React.FC = () => {
             icon: firstType?.icon || 'wallet',
             description: firstType?.description || '',
             displayOrder: prestations.length + 1,
+            structureCode: !isGlobalScope && access?.structureCode ? access.structureCode : '',
         });
         setModalOpen(true);
     };
@@ -103,6 +115,7 @@ const PretPrestationsPage: React.FC = () => {
             badgeAr: item.badgeAr || '',
             displayOrder: item.displayOrder ?? 1,
             active: item.active,
+            structureCode: item.structureCode || '',
         });
         setModalOpen(true);
     };
@@ -122,13 +135,17 @@ const PretPrestationsPage: React.FC = () => {
         if (saving) return;
         setSaving(true);
         try {
+            const payload: SavePretPrestationPayload = {
+                ...form,
+                structureCode: form.structureCode?.trim() || null,
+            };
             if (editing) {
-                const updated = await pretPrestationApi.update(editing.id, form);
+                const updated = await pretPrestationApi.update(editing.id, payload);
                 toast.success('Prestation mise à jour', `« ${updated.label} » a été enregistrée.`);
                 setModalOpen(false);
                 await load();
             } else {
-                const created = await pretPrestationApi.create(form);
+                const created = await pretPrestationApi.create(payload);
                 const firstVer = created.versions[0];
                 toast.success(
                     'Prestation créée',
@@ -206,15 +223,25 @@ const PretPrestationsPage: React.FC = () => {
     };
 
     const selectedType = types.find((t) => t.id === form.templateTypeId) || null;
+    const visiblePrestations = prestations.filter((p) => {
+        if (structureFilter === 'all') return true;
+        if (structureFilter === '__NONE__') return !p.structureCode;
+        return p.structureCode === structureFilter;
+    });
 
     return (
         <div className="pret-stack">
             <div className="pret-heading">
                 <div>
-                    <h2>Prestations Prêt &amp; versions</h2>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <h2>Prestations Prêt &amp; versions</h2>
+                        {access?.structureLabel && (
+                            <span className="pret-badge navy">Structure : {access.structureLabel}</span>
+                        )}
+                    </div>
                     <p>
                         Choisissez un modèle (type template) lors de la création pour pré-remplir la configuration
-                        initiale. Une fois créée, chaque prestation est totalement indépendante des modèles.
+                        initiale. Rattachez chaque prestation à la structure métier chargée de son traitement.
                     </p>
                 </div>
                 <div className="pret-actions">
@@ -230,11 +257,28 @@ const PretPrestationsPage: React.FC = () => {
             </div>
 
             <div className="pret-table-wrap">
+                {isGlobalScope && structures.length > 0 && (
+                    <div className="pret-toolbar">
+                        <div className="pret-field" style={{ minWidth: 260 }}>
+                            <label>Filtrer par structure métier</label>
+                            <select value={structureFilter} onChange={(e) => setStructureFilter(e.target.value)}>
+                                <option value="all">Toutes les structures ({prestations.length})</option>
+                                <option value="__NONE__">Non rattachées</option>
+                                {structures.map((st) => (
+                                    <option key={st.code} value={st.code}>
+                                        {st.label}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    </div>
+                )}
                 <div className="pret-table-scroll">
                     <table className="pret-table">
                         <thead>
                             <tr>
                                 <th>Intitulé</th>
+                                <th>Structure métier</th>
                                 <th>Type template</th>
                                 <th>Versions (cliquer pour paramétrer)</th>
                                 <th>Visibilité</th>
@@ -242,22 +286,23 @@ const PretPrestationsPage: React.FC = () => {
                             </tr>
                         </thead>
                         <tbody>
-                            {prestations.length === 0 ? (
+                            {visiblePrestations.length === 0 ? (
                                 <tr>
-                                    <td colSpan={5}>
+                                    <td colSpan={6}>
                                         <div className="pret-empty">
                                             <strong>
                                                 {loading
                                                     ? 'Chargement du catalogue…'
-                                                    : 'Aucune prestation configurée'}
+                                                    : 'Aucune prestation trouvée'}
                                             </strong>
-                                            Cliquez sur « Nouvelle prestation Prêt » pour créer une prestation à partir
-                                            d’un type existant.
+                                            {structureFilter !== 'all'
+                                                ? 'Aucune prestation n’est rattachée à cette structure métier.'
+                                                : 'Cliquez sur « Nouvelle prestation Prêt » pour créer une prestation à partir d’un type existant.'}
                                         </div>
                                     </td>
                                 </tr>
                             ) : (
-                                prestations.map((p) => (
+                                visiblePrestations.map((p) => (
                                     <tr key={p.id}>
                                         <td>
                                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -266,6 +311,13 @@ const PretPrestationsPage: React.FC = () => {
                                                 </span>
                                                 <strong>{p.label}</strong>
                                             </div>
+                                        </td>
+                                        <td>
+                                            {p.structureLabel ? (
+                                                <span className="pret-badge navy">{p.structureLabel}</span>
+                                            ) : (
+                                                <span className="pret-sub">Non rattachée</span>
+                                            )}
                                         </td>
                                         <td>
                                             <span className="pret-badge">{p.templateLabel || 'Personnalisé'}</span>
@@ -474,6 +526,31 @@ const PretPrestationsPage: React.FC = () => {
                                 maxLength={50}
                                 required
                             />
+                        </div>
+                        <div className={`pret-field${editing ? '' : ' full'}`}>
+                            <label>Structure métier responsable</label>
+                            <select
+                                value={form.structureCode || ''}
+                                disabled={!isGlobalScope && Boolean(access?.structureCode)}
+                                onChange={(e) => setForm({ ...form, structureCode: e.target.value })}
+                            >
+                                <option value="">— Non rattachée (transversale) —</option>
+                                {structures.map((st) => (
+                                    <option key={st.code} value={st.code}>
+                                        {st.label} ({st.code})
+                                    </option>
+                                ))}
+                                {form.structureCode && !structures.some((st) => st.code === form.structureCode) && (
+                                    <option value={form.structureCode}>
+                                        {editing?.structureLabel || form.structureCode}
+                                    </option>
+                                )}
+                            </select>
+                            <small style={{ color: 'var(--muted)', fontSize: 11.5 }}>
+                                {!isGlobalScope && access?.structureCode
+                                    ? 'Rattachée automatiquement à votre structure métier.'
+                                    : 'Seuls les gestionnaires rattachés à cette structure (et les administrateurs / DAF) pourront consulter et traiter cette prestation et ses dossiers.'}
+                            </small>
                         </div>
                     </div>
 

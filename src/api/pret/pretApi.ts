@@ -1,6 +1,10 @@
 import apiClient from '../api';
 import type {
+    BatchSendToDafResponse,
+    BatchTransitionPayload,
+    BatchTransitionResponse,
     BoDemandeDetail,
+    BoDemandeFilterMetadata,
     BoDemandeListItem,
     CreatePretRolePayload,
     CreatePretUserPayload,
@@ -124,6 +128,8 @@ export const pretAdherentApi = {
 export const pretReferentielApi = {
     getCatalog: () =>
         apiClient.get<PretReferentielCatalog>('/pret/backoffice/referentiels').then((r) => r.data),
+    listStructures: () =>
+        apiClient.get<PretReferentielItem[]>('/pret/backoffice/referentiels/structures').then((r) => r.data),
     create: (payload: SavePretReferentielPayload) =>
         apiClient.post<PretReferentielItem>('/pret/backoffice/referentiels', payload).then((r) => r.data),
     update: (id: number, payload: UpdatePretReferentielPayload) =>
@@ -132,13 +138,37 @@ export const pretReferentielApi = {
 };
 
 export const pretDemandeApi = {
-    list: (q = '', status = 'all') =>
+    getFilters: () =>
+        apiClient.get<BoDemandeFilterMetadata>('/pret/backoffice/demandes/filters').then((r) => r.data),
+    list: (q = '', status = 'all', prestationId?: number | null, year?: number | null) =>
         apiClient
-            .get<BoDemandeListItem[]>('/pret/backoffice/demandes', { params: { q, status } })
+            .get<BoDemandeListItem[]>('/pret/backoffice/demandes', {
+                params: {
+                    q,
+                    status,
+                    ...(prestationId != null ? { prestationId } : {}),
+                    ...(year != null ? { year } : {}),
+                },
+            })
             .then((r) => r.data),
-    exportAll: (q = '', status = 'all') =>
+    exportAll: (q = '', status = 'all', prestationId?: number | null, year?: number | null) =>
         apiClient
-            .get<Record<string, unknown>[]>('/pret/backoffice/demandes/export', { params: { q, status } })
+            .get<Record<string, unknown>[]>('/pret/backoffice/demandes/export', {
+                params: {
+                    q,
+                    status,
+                    ...(prestationId != null ? { prestationId } : {}),
+                    ...(year != null ? { year } : {}),
+                },
+            })
+            .then((r) => r.data),
+    batchSendToDaf: (demandeIds: number[], comment?: string) =>
+        apiClient
+            .post<BatchSendToDafResponse>('/pret/backoffice/demandes/batch-send-daf', { demandeIds, comment })
+            .then((r) => r.data),
+    batchTransition: (payload: BatchTransitionPayload) =>
+        apiClient
+            .post<BatchTransitionResponse>('/pret/backoffice/demandes/batch-transition', payload)
             .then((r) => r.data),
     getById: (id: number) =>
         apiClient.get<BoDemandeDetail>(`/pret/backoffice/demandes/${id}`).then((r) => r.data),

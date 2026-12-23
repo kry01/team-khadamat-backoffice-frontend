@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
@@ -27,6 +27,9 @@ const ROLE_LABELS: Record<string, string> = {
 const PretRequestDetailPage: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
+    const location = useLocation();
+    const returnSearch = (location.state as { returnSearch?: string } | null)?.returnSearch || '';
+    const backToRequestsUrl = `/backoffice/pret/demandes${returnSearch}`;
     const toast = usePretToast();
     const { hasPermission } = usePretAccess();
 
@@ -261,7 +264,7 @@ const PretRequestDetailPage: React.FC = () => {
                     <button
                         type="button"
                         className="pret-btn secondary"
-                        onClick={() => navigate('/backoffice/pret/demandes')}
+                        onClick={() => navigate(backToRequestsUrl)}
                     >
                         <PretIcon name="back" size={14} /> Retour aux demandes
                     </button>
@@ -291,7 +294,7 @@ const PretRequestDetailPage: React.FC = () => {
                         type="button"
                         className="pret-editor-back"
                         style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}
-                        onClick={() => navigate('/backoffice/pret/demandes')}
+                        onClick={() => navigate(backToRequestsUrl)}
                     >
                         <PretIcon name="back" size={14} /> Retour à la file des demandes
                     </button>
@@ -304,6 +307,14 @@ const PretRequestDetailPage: React.FC = () => {
                         >
                             Vu adhérent : {s.frontofficeLabel}
                         </span>
+                        {s.structureLabel && (
+                            <span
+                                className="pret-badge"
+                                style={{ background: 'rgba(255,255,255,0.2)', color: '#fff' }}
+                            >
+                                Structure : {s.structureLabel}
+                            </span>
+                        )}
                     </div>
                     <small style={{ display: 'block', marginTop: 6 }}>
                         {s.prestationLabel}
@@ -337,6 +348,10 @@ const PretRequestDetailPage: React.FC = () => {
                                 title={
                                     t.allowedForCurrentUser
                                         ? `Passer vers « ${t.targetBackofficeLabel} »`
+                                        : t.targetStateCode?.toUpperCase() === 'ENVOI_DAF' ||
+                                          t.actionCode?.toUpperCase().includes('ENVOYER_DAF') ||
+                                          t.actionCode?.toUpperCase().includes('RENVOYER_DAF')
+                                        ? 'Réservé aux gestionnaires métier de Niveau 2 (transmission DAF)'
                                         : `Permission requise : ${t.requiredPermission}`
                                 }
                                 onClick={() => {

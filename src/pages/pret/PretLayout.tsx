@@ -119,10 +119,13 @@ const PretShell: React.FC = () => {
         items: group.items.filter((item) => hasPermission(item.permission)),
     })).filter((group) => group.items.length > 0);
 
-    const roleSubtitle =
+    const baseRoleLabel =
         access?.roleNames && access.roleNames.length > 0
             ? access.roleNames.join(', ')
             : user?.profil || 'Back-Office';
+    const roleSubtitle = access?.niveauIntervention
+        ? `${baseRoleLabel} · Niv. ${access.niveauIntervention}`
+        : baseRoleLabel;
 
     return (
         <div className="pret-bo">
@@ -159,6 +162,30 @@ const PretShell: React.FC = () => {
 
                         {menuOpen && (
                             <div className="pret-user-dropdown" role="menu">
+                                {(access?.structureLabel || access?.niveauIntervention) && (
+                                    <>
+                                        <div
+                                            style={{
+                                                padding: '8px 12px',
+                                                fontSize: 12,
+                                                color: 'var(--muted, #5C707C)',
+                                                lineHeight: 1.4,
+                                            }}
+                                        >
+                                            {access.structureLabel && (
+                                                <div style={{ fontWeight: 600, color: 'var(--fos-navy, #025373)' }}>
+                                                    {access.structureLabel}
+                                                </div>
+                                            )}
+                                            {access.niveauIntervention && (
+                                                <div>
+                                                    Niveau d’intervention : <strong>Niveau {access.niveauIntervention}</strong>
+                                                </div>
+                                            )}
+                                        </div>
+                                        <div className="pret-user-dropdown-divider" />
+                                    </>
+                                )}
                                 <button
                                     type="button"
                                     role="menuitem"

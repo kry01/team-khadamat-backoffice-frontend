@@ -186,7 +186,7 @@ const PretDashboardPage: React.FC = () => {
                                                     <span className="pret-code">{p.code}</span>
                                                     {p.labelAr && <span className="pret-sub">{p.labelAr}</span>}
                                                 </td>
-                                                <td>{p.typeLabel}</td>
+                                                <td>{p.templateLabel}</td>
                                                 <td>
                                                     {p.versions.map((v) => (
                                                         <span
@@ -272,6 +272,26 @@ const PretDashboardPage: React.FC = () => {
                                 <span>Rôles attribués</span>
                                 <strong>{access?.roleNames?.join(', ') || '—'}</strong>
                             </div>
+                            <div>
+                                <span>Structure métier</span>
+                                <strong>
+                                    {access?.structureLabel ||
+                                        (access?.profil === 'ADMIN' || access?.profil === 'DAF'
+                                            ? 'Accès transversal (toutes structures)'
+                                            : 'Non rattachée')}
+                                </strong>
+                            </div>
+                            {access?.niveauIntervention && (
+                                <div>
+                                    <span>Niveau d’intervention</span>
+                                    <strong>
+                                        Niveau {access.niveauIntervention}
+                                        {access.niveauIntervention === 2
+                                            ? ' — Supervision & transmission DAF'
+                                            : ' — Instruction & validation individuelle'}
+                                    </strong>
+                                </div>
+                            )}
                             <div>
                                 <span>Autorisations actives</span>
                                 <strong>{access ? access.permissions.length : '—'}</strong>

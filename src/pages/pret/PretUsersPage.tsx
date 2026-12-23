@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { extractPretError, pretRoleApi, pretUserApi } from '../../api/pret/pretApi';
+import { extractPretError, pretReferentielApi, pretRoleApi, pretUserApi } from '../../api/pret/pretApi';
 import { PretConfirmDialog } from '../../components/pret/PretConfirmDialog';
 import { PretIcon } from '../../components/pret/PretIcon';
 import { PretModal } from '../../components/pret/PretModal';
@@ -9,6 +9,7 @@ import { usePretAccess } from '../../hooks/pret/PretAccessContext';
 import type {
     CreatePretUserPayload,
     PretProfil,
+    PretReferentielItem,
     PretRoleItem,
     PretUserItem,
     UpdatePretUserPayload,
@@ -16,9 +17,15 @@ import type {
 
 const PROFILS: { value: PretProfil; label: string }[] = [
     { value: 'ADMIN', label: 'ADMIN — Administrateur' },
-    { value: 'DPS', label: 'DPS — Direction Prestations Sociales' },
+    { value: 'DPS', label: 'DPS — Direction Prestations Sociales (Métier)' },
     { value: 'DAF', label: 'DAF — Direction Administrative et Financière' },
     { value: 'CONSULTATION', label: 'CONSULTATION — Consultation' },
+];
+
+const NIVEAUX_INTERVENTION: { value: string; label: string }[] = [
+    { value: '', label: 'Non applicable (selon profil / rôle)' },
+    { value: '1', label: 'Niveau 1 — Instruction & validation individuelle' },
+    { value: '2', label: 'Niveau 2 — Supervision & transmission à la DAF' },
 ];
 
 const EMPTY_CREATE: CreatePretUserPayload = {
@@ -29,6 +36,8 @@ const EMPTY_CREATE: CreatePretUserPayload = {
     password: '',
     email: '',
     profil: 'DPS',
+    structureCode: '',
+    niveauIntervention: 1,
     roleIds: [],
 };
 
@@ -40,12 +49,14 @@ const PretUsersPage: React.FC = () => {
 
     const [users, setUsers] = useState<PretUserItem[]>([]);
     const [roles, setRoles] = useState<PretRoleItem[]>([]);
+    const [structures, setStructures] = useState<PretReferentielItem[]>([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
 
     const [searchInput, setSearchInput] = useState('');
     const [query, setQuery] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
+    const [structureFilter, setStructureFilter] = useState('all');
 
     const [createOpen, setCreateOpen] = useState(false);
     const [createForm, setCreateForm] = useState<CreatePretUserPayload>(EMPTY_CREATE);
@@ -56,6 +67,8 @@ const PretUsersPage: React.FC = () => {
         prenom: '',
         email: '',
         profil: 'DPS',
+        structureCode: '',
+        niveauIntervention: null,
         roleIds: [],
     });
 
@@ -66,12 +79,14 @@ const PretUsersPage: React.FC = () => {
     const load = useCallback(async () => {
         setLoading(true);
         try {
-            const [userList, roleList] = await Promise.all([
+            const [userList, roleList, structList] = await Promise.all([
                 pretUserApi.list(query, statusFilter),
                 pretRoleApi.listAssignable(),
+                pretReferentielApi.listStructures().catch(() => [] as PretReferentielItem[]),
             ]);
             setUsers(userList);
             setRoles(roleList);
+            setStructures(structList);
         } catch (err) {
             toast.error('Erreur de chargement', extractPretError(err));
         } finally {
@@ -95,6 +110,8 @@ const PretUsersPage: React.FC = () => {
     const openCreate = () => {
         setCreateForm({
             ...EMPTY_CREATE,
+            structureCode: structures[0]?.code || '',
+            niveauIntervention: 1,
             roleIds: defaultRoleIdForProfil('DPS'),
         });
         setCreateOpen(true);
@@ -109,7 +126,12 @@ const PretUsersPage: React.FC = () => {
         }
         setSaving(true);
         try {
-            const created = await pretUserApi.create(createForm);
+            const payload: CreatePretUserPayload = {
+                ...createForm,
+                structureCode: createForm.structureCode?.trim() || null,
+                niveauIntervention: createForm.niveauIntervention ?? null,
+            };
+            const created = await pretUserApi.create(payload);
             toast.success(
                 'Utilisateur créé',
                 `Le compte « ${created.username} » (${created.roleNames.join(', ')}) est prêt à se connecter.`
@@ -131,6 +153,8 @@ const PretUsersPage: React.FC = () => {
             prenom: u.prenom,
             email: u.email || '',
             profil: u.profil,
+            structureCode: u.structureCode || '',
+            niveauIntervention: u.niveauIntervention ?? null,
             roleIds: u.roleIds || [],
         });
     };
@@ -144,7 +168,12 @@ const PretUsersPage: React.FC = () => {
         }
         setSaving(true);
         try {
-            const updated = await pretUserApi.update(editTarget.id, editForm);
+            const payload: UpdatePretUserPayload = {
+                ...editForm,
+                structureCode: editForm.structureCode?.trim() || null,
+                niveauIntervention: editForm.niveauIntervention ?? null,
+            };
+            const updated = await pretUserApi.update(editTarget.id, payload);
             toast.success('Compte mis à jour', `Les modifications pour « ${updated.displayName} » ont été enregistrées.`);
             setEditTarget(null);
             await load();
@@ -218,12 +247,21 @@ const PretUsersPage: React.FC = () => {
         </div>
     );
 
+    const filteredUsers = users.filter((u) => {
+        if (structureFilter === 'all') return true;
+        if (structureFilter === '__NONE__') return !u.structureCode;
+        return u.structureCode === structureFilter;
+    });
+
     return (
         <div className="pret-stack">
             <div className="pret-heading">
                 <div>
                     <h2>Utilisateurs Back-Office</h2>
-                    <p>Créez les comptes gestionnaires, attribuez-leur des rôles et pilotez leurs accès.</p>
+                    <p>
+                        Créez les comptes gestionnaires, rattachez-les à leur structure métier, définissez leur niveau
+                        d’intervention (Niveau 1 ou Niveau 2) et attribuez leurs rôles.
+                    </p>
                 </div>
                 <div className="pret-actions">
                     {canSeeRoles && (
@@ -263,6 +301,20 @@ const PretUsersPage: React.FC = () => {
                             <option value="inactive">Désactivés uniquement</option>
                         </select>
                     </div>
+                    {structures.length > 0 && (
+                        <div className="pret-field" style={{ minWidth: 210 }}>
+                            <label>Structure métier</label>
+                            <select value={structureFilter} onChange={(e) => setStructureFilter(e.target.value)}>
+                                <option value="all">Toutes les structures</option>
+                                <option value="__NONE__">Non rattachée / Transversale</option>
+                                {structures.map((st) => (
+                                    <option key={st.code} value={st.code}>
+                                        {st.label}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
                     <button type="submit" className="pret-btn navy">
                         Rechercher
                     </button>
@@ -273,6 +325,7 @@ const PretUsersPage: React.FC = () => {
                             setSearchInput('');
                             setQuery('');
                             setStatusFilter('all');
+                            setStructureFilter('all');
                         }}
                     >
                         Actualiser
@@ -286,15 +339,16 @@ const PretUsersPage: React.FC = () => {
                                 <th>Utilisateur</th>
                                 <th>Identifiant / E-mail</th>
                                 <th>Matricule</th>
+                                <th>Structure &amp; Niveau</th>
                                 <th>Rôles attribués</th>
                                 <th>État</th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {users.length === 0 ? (
+                            {filteredUsers.length === 0 ? (
                                 <tr>
-                                    <td colSpan={6}>
+                                    <td colSpan={7}>
                                         <div className="pret-empty">
                                             <strong>
                                                 {loading ? 'Chargement des utilisateurs…' : 'Aucun utilisateur trouvé'}
@@ -304,7 +358,7 @@ const PretUsersPage: React.FC = () => {
                                     </td>
                                 </tr>
                             ) : (
-                                users.map((u) => (
+                                filteredUsers.map((u) => (
                                     <tr key={u.id}>
                                         <td>
                                             <strong>{u.displayName}</strong>
@@ -314,6 +368,29 @@ const PretUsersPage: React.FC = () => {
                                             <span className="pret-sub">{u.email || '—'}</span>
                                         </td>
                                         <td>{u.matricule}</td>
+                                        <td>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                                                {u.structureLabel ? (
+                                                    <span className="pret-badge navy">{u.structureLabel}</span>
+                                                ) : (
+                                                    <span className="pret-sub">
+                                                        {u.profil === 'ADMIN' || u.profil === 'DAF'
+                                                            ? 'Transversal (toutes structures)'
+                                                            : 'Non rattachée'}
+                                                    </span>
+                                                )}
+                                                {u.niveauIntervention ? (
+                                                    <span
+                                                        className={`pret-badge ${
+                                                            u.niveauIntervention >= 2 ? 'success' : 'warning'
+                                                        }`}
+                                                    >
+                                                        Niveau {u.niveauIntervention}
+                                                        {u.niveauIntervention >= 2 ? ' · Envoi DAF' : ' · Instruction'}
+                                                    </span>
+                                                ) : null}
+                                            </div>
+                                        </td>
                                         <td>
                                             <div className="pret-actions" style={{ gap: 5 }}>
                                                 {(u.roleNames && u.roleNames.length > 0 ? u.roleNames : [u.profilLibelle]).map(
@@ -450,6 +527,12 @@ const PretUsersPage: React.FC = () => {
                                         ...createForm,
                                         profil: nextProfil,
                                         roleIds: defaultRoleIdForProfil(nextProfil),
+                                        structureCode:
+                                            nextProfil === 'DPS'
+                                                ? createForm.structureCode || structures[0]?.code || ''
+                                                : '',
+                                        niveauIntervention:
+                                            nextProfil === 'DPS' ? createForm.niveauIntervention || 1 : null,
                                     });
                                 }}
                             >
@@ -459,6 +542,45 @@ const PretUsersPage: React.FC = () => {
                                     </option>
                                 ))}
                             </select>
+                        </div>
+                        <div className="pret-field">
+                            <label>Structure métier de rattachement</label>
+                            <select
+                                value={createForm.structureCode || ''}
+                                onChange={(e) => setCreateForm({ ...createForm, structureCode: e.target.value })}
+                            >
+                                <option value="">— Toutes / Accès transversal —</option>
+                                {structures.map((st) => (
+                                    <option key={st.code} value={st.code}>
+                                        {st.label} ({st.code})
+                                    </option>
+                                ))}
+                            </select>
+                            <small style={{ color: 'var(--muted)', fontSize: 11.5 }}>
+                                Limite l’accès aux prestations et dossiers de cette structure.
+                            </small>
+                        </div>
+                        <div className="pret-field">
+                            <label>Niveau d’intervention métier</label>
+                            <select
+                                value={createForm.niveauIntervention ? String(createForm.niveauIntervention) : ''}
+                                onChange={(e) =>
+                                    setCreateForm({
+                                        ...createForm,
+                                        niveauIntervention: e.target.value ? Number(e.target.value) : null,
+                                    })
+                                }
+                            >
+                                {NIVEAUX_INTERVENTION.map((nv) => (
+                                    <option key={nv.value || 'none'} value={nv.value}>
+                                        {nv.label}
+                                    </option>
+                                ))}
+                            </select>
+                            <small style={{ color: 'var(--muted)', fontSize: 11.5 }}>
+                                Niveau 1 : validation individuelle · Niveau 2 : transmission unitaire ou par lot à la
+                                DAF.
+                            </small>
                         </div>
                         <div className="pret-field full">
                             <label>Mot de passe initial (min. 6 caractères) *</label>
@@ -539,6 +661,48 @@ const PretUsersPage: React.FC = () => {
                                     </option>
                                 ))}
                             </select>
+                        </div>
+                        <div className="pret-field">
+                            <label>Structure métier de rattachement</label>
+                            <select
+                                value={editForm.structureCode || ''}
+                                onChange={(e) => setEditForm({ ...editForm, structureCode: e.target.value })}
+                            >
+                                <option value="">— Toutes / Accès transversal —</option>
+                                {structures.map((st) => (
+                                    <option key={st.code} value={st.code}>
+                                        {st.label} ({st.code})
+                                    </option>
+                                ))}
+                                {editForm.structureCode &&
+                                    !structures.some((st) => st.code === editForm.structureCode) && (
+                                        <option value={editForm.structureCode}>
+                                            {editTarget?.structureLabel || editForm.structureCode} (inactive)
+                                        </option>
+                                    )}
+                            </select>
+                            <small style={{ color: 'var(--muted)', fontSize: 11.5 }}>
+                                Limite l’accès aux prestations et dossiers de cette structure.
+                            </small>
+                        </div>
+                        <div className="pret-field">
+                            <label>Niveau d’intervention métier</label>
+                            <select
+                                value={editForm.niveauIntervention ? String(editForm.niveauIntervention) : ''}
+                                onChange={(e) =>
+                                    setEditForm({
+                                        ...editForm,
+                                        niveauIntervention: e.target.value ? Number(e.target.value) : null,
+                                    })
+                                }
+                            >
+                                {NIVEAUX_INTERVENTION.map((nv) => (
+                                    <option key={nv.value || 'none'} value={nv.value}>
+                                        {nv.label}
+                                    </option>
+                                ))}
+                            </select>
+                            
                         </div>
 
                         {renderRoleSelector(editForm.roleIds, (rid) =>

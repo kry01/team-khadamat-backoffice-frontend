@@ -13,6 +13,13 @@ export interface PretAdvantageItem {
 export type PretNature = 'PRET' | 'DON' | 'PRET_DON';
 export type PretCalculationMode = 'RANGE' | 'FIXED' | 'PERCENTAGE';
 
+export interface PretQuotaAugmentationEntry {
+    previousValue: string;
+    addedAmount: string;
+    newTotal: string;
+    createdAt?: string | null;
+}
+
 export interface PretRangeItem {
     id?: number | null;
     label: string;
@@ -33,6 +40,8 @@ export interface PretRangeItem {
     allocatedBudget?: string | null;
     previousAllocatedBudget?: string | null;
     allocatedBudgetAugmentation?: string | null;
+    allocatedBudgetAugmentations?: PretQuotaAugmentationEntry[] | null;
+    allocatedPlacesAugmentations?: PretQuotaAugmentationEntry[] | null;
 }
 
 export interface PretRepaymentItem {
@@ -195,6 +204,8 @@ export interface PretParametricConfig {
     quotaMode?: 'BUDGET' | 'PLACES' | string;
     previousBudget?: string | null;
     budgetAugmentation?: string | null;
+    budgetAugmentations?: PretQuotaAugmentationEntry[] | null;
+    placesAugmentations?: PretQuotaAugmentationEntry[] | null;
     primeFirstDueShift?: number | null;
     notaryRibPhase?: 'NONE' | 'CREATION' | 'COMPLEMENT' | string;
 }
@@ -262,6 +273,8 @@ export interface PretPrestationItem {
     badgeAr?: string | null;
     displayOrder: number;
     active: boolean;
+    structureCode?: string | null;
+    structureLabel?: string | null;
     createdAtUtc?: string | null;
     versions: PretVersionSummary[];
     demandesCount?: number;
@@ -283,6 +296,7 @@ export interface SavePretPrestationPayload {
     badgeAr?: string;
     displayOrder: number;
     active: boolean;
+    structureCode?: string | null;
 }
 
 export interface CreatePretVersionPayload {
@@ -355,6 +369,10 @@ export interface PretMyAccess {
     roleCodes: string[];
     roleNames: string[];
     permissions: string[];
+    structureCode?: string | null;
+    structureLabel?: string | null;
+    niveauIntervention?: number | null;
+    canBatchSendToDaf?: boolean;
 }
 
 // ===== UTILISATEURS =====
@@ -369,6 +387,9 @@ export interface PretUserItem {
     email?: string | null;
     profil: PretProfil;
     profilLibelle: string;
+    structureCode?: string | null;
+    structureLabel?: string | null;
+    niveauIntervention?: number | null;
     actif: boolean;
     dateCreation?: string | null;
     derniereConnexion?: string | null;
@@ -384,6 +405,8 @@ export interface CreatePretUserPayload {
     password: string;
     email?: string;
     profil: PretProfil;
+    structureCode?: string | null;
+    niveauIntervention?: number | null;
     roleIds: number[];
 }
 
@@ -392,6 +415,8 @@ export interface UpdatePretUserPayload {
     prenom: string;
     email?: string;
     profil: PretProfil;
+    structureCode?: string | null;
+    niveauIntervention?: number | null;
     roleIds: number[];
 }
 
@@ -454,6 +479,7 @@ export interface PretReferentielCatalog {
     frontStepTypes: PretReferentielItem[];
     workflowRoles: PretReferentielItem[];
     rejectionReasons: PretReferentielItem[];
+    structuresMetier: PretReferentielItem[];
 }
 
 export interface SavePretReferentielPayload {
@@ -464,7 +490,8 @@ export interface SavePretReferentielPayload {
         | 'CHARGE_TYPE'
         | 'FRONT_STEP_TYPE'
         | 'WORKFLOW_ROLE'
-        | 'REJECTION_REASON';
+        | 'REJECTION_REASON'
+        | 'STRUCTURE_METIER';
     parentCode?: string | null;
     code?: string;
     label: string;
@@ -482,12 +509,40 @@ export interface UpdatePretReferentielPayload {
 
 // ===== DEMANDES DE PRÊT & DON (TRAITEMENT BACK-OFFICE) =====
 
+export interface BoBatchActionOption {
+    actionCode: string;
+    actionLabel: string;
+    targetStateCode: string;
+    targetBackofficeLabel: string;
+    requiresReason: boolean;
+    requiresComment: boolean;
+}
+
+export interface BoPrestationFilterOption {
+    id: number;
+    code: string;
+    label: string;
+    structureCode?: string | null;
+    structureLabel?: string | null;
+    active: boolean;
+    demandesCount: number;
+    availableYears: number[];
+}
+
+export interface BoDemandeFilterMetadata {
+    prestations: BoPrestationFilterOption[];
+    years: number[];
+}
+
 export interface BoDemandeListItem {
     id: number;
     dossierNumber: string;
     versionId: number;
+    prestationId?: number | null;
     prestationCode?: string | null;
     prestationLabel: string;
+    structureCode?: string | null;
+    structureLabel?: string | null;
     campaignTitle?: string | null;
     nature: string;
     memberId: number;
@@ -504,8 +559,27 @@ export interface BoDemandeListItem {
     responsibleRole: string;
     badgeKind: string;
     finalState: boolean;
+    canSendToDaf?: boolean;
+    availableActions?: BoBatchActionOption[];
     submittedDate?: string | null;
     updatedAtUtc?: string | null;
+}
+
+export interface BatchSendToDafResponse {
+    succeededCount: number;
+    errors: string[];
+}
+
+export interface BatchTransitionPayload {
+    demandeIds: number[];
+    actionCode: string;
+    reasonCode?: string;
+    comment?: string;
+}
+
+export interface BatchTransitionResponse {
+    succeededCount: number;
+    errors: string[];
 }
 
 export interface BoAvailableTransition {

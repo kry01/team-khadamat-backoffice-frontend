@@ -5,7 +5,11 @@ import { PretConfirmDialog } from '../../components/pret/PretConfirmDialog';
 import { PretIcon } from '../../components/pret/PretIcon';
 import { PretModal } from '../../components/pret/PretModal';
 import { usePretToast } from '../../components/pret/PretToast';
-import { nextIncrementedCode } from '../../components/pret/pretInputUtils';
+import {
+    nextIncrementedCode,
+    preventNegativeKeyDown,
+    sanitizeNonNegativeString,
+} from '../../components/pret/pretInputUtils';
 import { usePretAccess } from '../../hooks/pret/PretAccessContext';
 import type {
     PretReferentielCatalog,
@@ -14,8 +18,14 @@ import type {
     SavePretReferentielPayload,
 } from '../../model/pret/pretTypes';
 
-type ParamSection = 'rules' | 'echelles' | 'charges' | 'front-steps' | 'wf-roles' | 'rejections';
-type SimpleListCode = 'ECHELLE' | 'CHARGE_TYPE' | 'FRONT_STEP_TYPE' | 'WORKFLOW_ROLE' | 'REJECTION_REASON';
+type ParamSection = 'rules' | 'structures' | 'echelles' | 'charges' | 'front-steps' | 'wf-roles' | 'rejections';
+type SimpleListCode =
+    | 'STRUCTURE_METIER'
+    | 'ECHELLE'
+    | 'CHARGE_TYPE'
+    | 'FRONT_STEP_TYPE'
+    | 'WORKFLOW_ROLE'
+    | 'REJECTION_REASON';
 
 interface EditModalState {
     mode: 'create' | 'edit';
@@ -129,12 +139,14 @@ const PretParametersPage: React.FC = () => {
         }
 
         const prefixMap: Record<Exclude<SimpleListCode, 'ECHELLE'>, string> = {
+            STRUCTURE_METIER: 'STRUCT',
             CHARGE_TYPE: 'FRAIS_PERSO',
             FRONT_STEP_TYPE: 'ETAPE_PERSO',
             WORKFLOW_ROLE: 'ROLE_WF',
             REJECTION_REASON: 'MOTIF',
         };
         const itemsMap: Record<Exclude<SimpleListCode, 'ECHELLE'>, PretReferentielItem[]> = {
+            STRUCTURE_METIER: catalog?.structuresMetier || [],
             CHARGE_TYPE: catalog?.chargeTypes || [],
             FRONT_STEP_TYPE: catalog?.frontStepTypes || [],
             WORKFLOW_ROLE: catalog?.workflowRoles || [],
@@ -238,11 +250,14 @@ const PretParametersPage: React.FC = () => {
                 return `${verb} un rôle responsable du workflow`;
             case 'REJECTION_REASON':
                 return `${verb} un motif de rejet`;
+            case 'STRUCTURE_METIER':
+                return `${verb} une structure métier`;
         }
     })();
 
     const isAutoCodeList =
         modal?.listCode === 'ELIGIBILITY_RULE_TYPE' ||
+        modal?.listCode === 'STRUCTURE_METIER' ||
         modal?.listCode === 'CHARGE_TYPE' ||
         modal?.listCode === 'FRONT_STEP_TYPE' ||
         modal?.listCode === 'WORKFLOW_ROLE' ||
@@ -346,8 +361,8 @@ const PretParametersPage: React.FC = () => {
                     <h2>Paramètres des listes de choix</h2>
                     <p>
                         Gérez ici l’ensemble des valeurs proposées dans les listes déroulantes du module : conditions
-                        d’éligibilité et seuils liés, échelles, types de frais, étapes adhérent, rôles workflow et
-                        motifs de rejet.
+                        d’éligibilité et seuils liés, structures métier, échelles, types de frais, étapes adhérent,
+                        rôles workflow et motifs de rejet.
                     </p>
                 </div>
             </div>
@@ -368,6 +383,16 @@ const PretParametersPage: React.FC = () => {
                     >
                         <span>Éligibilité & Seuils</span>
                         <span className="pret-badge">{catalog?.eligibilityRuleTypes.length ?? 0}</span>
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={section === 'structures'}
+                        className={`pret-filter-tab${section === 'structures' ? ' active' : ''}`}
+                        onClick={() => setSection('structures')}
+                    >
+                        <span>Structures métier</span>
+                        <span className="pret-badge">{catalog?.structuresMetier?.length ?? 0}</span>
                     </button>
                     <button
                         type="button"
@@ -619,6 +644,16 @@ const PretParametersPage: React.FC = () => {
                             </div>
                         </div>
                     )}
+
+                    {section === 'structures' &&
+                        renderSimpleTable(
+                            'Structures métier',
+                            'Entités ou divisions chargées du traitement des prestations et dossiers. Chaque prestation et gestionnaire métier peut être rattaché à une structure.',
+                            'Ajouter une structure',
+                            'Code',
+                            'STRUCTURE_METIER',
+                            catalog.structuresMetier || []
+                        )}
 
                     {section === 'echelles' &&
                         renderSimpleTable(
