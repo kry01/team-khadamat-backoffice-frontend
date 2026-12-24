@@ -275,6 +275,9 @@ export interface PretPrestationItem {
     active: boolean;
     structureCode?: string | null;
     structureLabel?: string | null;
+    dossierPrefix?: string | null;
+    dossierStartNumber?: number | null;
+    dossierLastSequence?: number | null;
     createdAtUtc?: string | null;
     versions: PretVersionSummary[];
     demandesCount?: number;
@@ -297,6 +300,8 @@ export interface SavePretPrestationPayload {
     displayOrder: number;
     active: boolean;
     structureCode?: string | null;
+    dossierPrefix?: string | null;
+    dossierStartNumber?: number | null;
 }
 
 export interface CreatePretVersionPayload {
@@ -432,31 +437,78 @@ export interface UpdatePretUserPayload {
 
 // ===== ADHERENTS =====
 
+export interface PretPositionAdherent {
+    pos: number;
+    type?: string | null;
+    position?: string | null;
+    droit?: boolean;
+    droitAdhesion?: boolean;
+    positionsap?: string | null;
+    prcteprime?: boolean | null;
+    typeDetail?: string | null;
+}
+
+export interface PretSituationAdherent {
+    id?: number;
+    matricule?: number | null;
+    nbrEnfants?: number | null;
+    impayesCotisation?: number | null;
+    impayesPretsSurPrime?: number | null;
+    impayesPretSurSalaire?: number | null;
+    releve?: number | null;
+    resteKaria?: number | null;
+    beneficiairePrestationLogement?: boolean | null;
+    beneficiairePretLogement?: boolean | null;
+    beneficiaireProjetLogement?: boolean | null;
+    beneficiaireRistourne?: boolean | null;
+    quotiteCessible?: number | null;
+}
+
 export interface PretAdherentItem {
     id?: number;
     matricule?: number | null;
+    numadh?: number | null;
     nom_prenom_adherent?: string | null;
     nom_adherent?: string | null;
     prenom_adherent?: string | null;
+    nom_ar?: string | null;
+    prenom_ar?: string | null;
     cin?: string | null;
     gsm?: string | null;
     email?: string | null;
     rib?: string | null;
-    type?: string | null;
+    statut_rib?: string | null;
+    rib_date_validation?: string | null;
     adresse?: string | null;
     service?: string | null;
-    ville?: string | null;
-    region?: string | null;
-    lieu_travail?: string | null;
     direction?: string | null;
+    fonction?: string | null;
+    code_grade?: string | null;
+    echelle?: string | number | null;
+    echelon?: string | number | null;
+    imputation?: string | null;
     situation_famille?: string | null;
     genre?: string | null;
     date_naissance?: string | null;
     date_adhesion?: string | null;
+    date_finadhesion?: string | null;
     date_entree?: string | null;
-    echelle?: number | null;
-    echelon?: number | null;
-    grade?: string | null;
+    date_recrutement?: string | null;
+    date_integration?: string | null;
+    type_recrutement?: string | null;
+    date_retraite?: string | null;
+    date_deces?: string | null;
+    pension?: string | null;
+    aDroitAaccesAprestation?: boolean | null;
+    position?: PretPositionAdherent | null;
+    categorie_position?: string | null;
+    code_position_stat?: string | null;
+    date_position_admin?: string | null;
+    date_position_stat?: string | null;
+    code_residence?: string | null;
+    code_lt?: string | null;
+    carte?: string | null;
+    ordre?: string | null;
 }
 
 // ===== PARAMÈTRES / RÉFÉRENTIELS DES LISTES DÉROULANTES =====

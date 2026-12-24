@@ -13,10 +13,12 @@ import type {
     PretAdherentItem,
     PretMyAccess,
     PretPermissionItem,
+    PretPositionAdherent,
     PretPrestationItem,
     PretReferentielCatalog,
     PretReferentielItem,
     PretRoleItem,
+    PretSituationAdherent,
     PretTypePrestation,
     PretUserItem,
     PretVersionDetail,
@@ -117,6 +119,8 @@ export const pretUserApi = {
 
 export const pretAdherentApi = {
     list: () => apiClient.get<PretAdherentItem[]>('/adherents').then((r) => r.data),
+    listPositions: () => apiClient.get<PretPositionAdherent[]>('/adherents/positions').then((r) => r.data),
+    listSituations: () => apiClient.get<PretSituationAdherent[]>('/adherents/situations').then((r) => r.data),
     getById: (id: number) => apiClient.get<PretAdherentItem>(`/adherents/${id}`).then((r) => r.data),
     create: (payload: PretAdherentItem) =>
         apiClient.post<PretAdherentItem>('/adherents', payload).then((r) => r.data),

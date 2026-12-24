@@ -35,8 +35,16 @@ interface PretPrestationExportBundle {
         displayOrder: number;
         active: boolean;
         structureCode?: string | null;
+        dossierPrefix?: string | null;
+        dossierStartNumber?: number | null;
     };
     config: PretParametricConfig | null;
+}
+
+function formatDossierPreview(prefix?: string | null, seq?: number | null): string {
+    const cleanPrefix = (prefix || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'PR';
+    const num = seq != null && seq >= 1 ? seq : 1;
+    return `${cleanPrefix}${String(num).padStart(5, '0')}`;
 }
 
 function stripIdsForImport(cfg: PretParametricConfig): PretParametricConfig {
@@ -91,6 +99,8 @@ function validateExportBundle(raw: unknown): PretPrestationExportBundle {
             displayOrder: Number(p.displayOrder) > 0 ? Number(p.displayOrder) : 1,
             active: p.active !== false,
             structureCode: p.structureCode ?? '',
+            dossierPrefix: p.dossierPrefix ?? '',
+            dossierStartNumber: Number(p.dossierStartNumber) >= 1 ? Number(p.dossierStartNumber) : 1,
         },
         config: obj.config && typeof obj.config === 'object' ? (obj.config as PretParametricConfig) : null,
     };
@@ -112,6 +122,8 @@ const EMPTY_FORM: SavePretPrestationPayload = {
     displayOrder: 1,
     active: true,
     structureCode: '',
+    dossierPrefix: '',
+    dossierStartNumber: 1,
 };
 
 const PretPrestationsPage: React.FC = () => {
@@ -222,6 +234,8 @@ const PretPrestationsPage: React.FC = () => {
             description: firstType?.description || '',
             displayOrder: prestations.length + 1,
             structureCode: !isGlobalScope && access?.structureCode ? access.structureCode : '',
+            dossierPrefix: '',
+            dossierStartNumber: 1,
         });
         setModalOpen(true);
     };
@@ -244,6 +258,8 @@ const PretPrestationsPage: React.FC = () => {
             displayOrder: item.displayOrder ?? 1,
             active: item.active,
             structureCode: item.structureCode || '',
+            dossierPrefix: item.dossierPrefix || '',
+            dossierStartNumber: item.dossierStartNumber ?? 1,
         });
         setModalOpen(true);
     };
@@ -266,6 +282,11 @@ const PretPrestationsPage: React.FC = () => {
             const payload: SavePretPrestationPayload = {
                 ...form,
                 structureCode: form.structureCode?.trim() || null,
+                dossierPrefix: form.dossierPrefix?.trim().toUpperCase() || null,
+                dossierStartNumber:
+                    form.dossierStartNumber != null && form.dossierStartNumber >= 1
+                        ? form.dossierStartNumber
+                        : 1,
             };
             if (editing) {
                 const updated = await pretPrestationApi.update(editing.id, payload);
@@ -391,6 +412,8 @@ const PretPrestationsPage: React.FC = () => {
                     displayOrder: exportTarget.displayOrder ?? 1,
                     active: exportTarget.active,
                     structureCode: exportTarget.structureCode || '',
+                    dossierPrefix: exportTarget.dossierPrefix || '',
+                    dossierStartNumber: exportTarget.dossierStartNumber ?? 1,
                 },
                 config: fullConfig,
             };
@@ -819,7 +842,25 @@ const PretPrestationsPage: React.FC = () => {
                                                 <span className="pret-badge" title="Ordre d’affichage côté adhérent">
                                                     #{p.displayOrder}
                                                 </span>
-                                                <strong>{p.label}</strong>
+                                                <div>
+                                                    <strong>{p.label}</strong>
+                                                    {p.dossierPrefix && (
+                                                        <span className="pret-sub">
+                                                            N° dossiers :{' '}
+                                                            <strong>
+                                                                {formatDossierPreview(
+                                                                    p.dossierPrefix,
+                                                                    p.dossierLastSequence != null
+                                                                        ? Math.max(
+                                                                              p.dossierStartNumber ?? 1,
+                                                                              p.dossierLastSequence + 1
+                                                                          )
+                                                                        : p.dossierStartNumber ?? 1
+                                                                )}
+                                                            </strong>
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </div>
                                         </td>
                                         <td>
@@ -968,7 +1009,7 @@ const PretPrestationsPage: React.FC = () => {
                             </div>
                         )}
                         <div className="pret-field">
-                            <label>Code unique (ex: PRET_SOCIAL, PRET_AFFECTE) *</label>
+                            <label>Code unique *</label>
                             <input
                                 value={form.code}
                                 onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
@@ -987,7 +1028,7 @@ const PretPrestationsPage: React.FC = () => {
                                 }
                                 onChange={(e) => setForm({ ...form, structureCode: e.target.value })}
                             >
-                                <option value="">— Non rattachée (transversale) —</option>
+                                <option value="">Non rattachée</option>
                                 {(isGlobalScope || (access?.allowedStructureCodes?.length ?? 0) === 0
                                     ? structures
                                     : structures.filter((st) =>
@@ -997,7 +1038,7 @@ const PretPrestationsPage: React.FC = () => {
                                       )
                                 ).map((st) => (
                                     <option key={st.code} value={st.code}>
-                                        {st.label} ({st.code})
+                                        {st.label}
                                     </option>
                                 ))}
                                 {form.structureCode && !structures.some((st) => st.code === form.structureCode) && (
@@ -1006,11 +1047,83 @@ const PretPrestationsPage: React.FC = () => {
                                     </option>
                                 )}
                             </select>
+                        </div>
+                        <div className="pret-field">
+                            <label>Préfixe des numéros de dossier *</label>
+                            <input
+                                value={form.dossierPrefix || ''}
+                                onChange={(e) =>
+                                    setForm({
+                                        ...form,
+                                        dossierPrefix: e.target.value
+                                            .toUpperCase()
+                                            .replace(/[^A-Z0-9_-]/g, '')
+                                            .slice(0, 20),
+                                    })
+                                }
+                                placeholder="ex: PS, PL, PA"
+                                maxLength={20}
+                                required
+                            />
                             <small style={{ color: 'var(--muted)', fontSize: 11.5 }}>
-                                {!isGlobalScope && access?.structureCode
-                                    ? 'Rattachée automatiquement à votre structure métier.'
-                                    : 'La prestation sera automatiquement incluse dans cette structure (synchronisée avec Paramètres → Structures métier).'}
+                                Unique dans le système. Suivi de 5 chiffres séquentiels.
                             </small>
+                        </div>
+                        <div className="pret-field">
+                            <label>Numéro de départ *</label>
+                            <input
+                                type="number"
+                                min={1}
+                                value={form.dossierStartNumber ?? 1}
+                                onKeyDown={(e) => preventNegativeKeyDown(e, false)}
+                                onChange={(e) =>
+                                    setForm({
+                                        ...form,
+                                        dossierStartNumber: parseNonNegativeInt(e.target.value, 1) ?? 1,
+                                    })
+                                }
+                                required
+                            />
+                            <small style={{ color: 'var(--muted)', fontSize: 11.5 }}>
+                                Permet de reprendre la continuité avec l’ancien système.
+                            </small>
+                        </div>
+                        <div className="pret-field full">
+                            <div className="pret-note" style={{ padding: '10px 14px', fontSize: 12.5 }}>
+                                <strong>Aperçu de numérotation :</strong>{' '}
+                                {editing?.dossierLastSequence != null ? (
+                                    <>
+                                        Dernier numéro attribué :{' '}
+                                        <span className="pret-code">
+                                            {formatDossierPreview(form.dossierPrefix, editing.dossierLastSequence)}
+                                        </span>{' '}
+                                        · Prochain dossier :{' '}
+                                        <span className="pret-code">
+                                            {formatDossierPreview(
+                                                form.dossierPrefix,
+                                                Math.max(
+                                                    form.dossierStartNumber ?? 1,
+                                                    editing.dossierLastSequence + 1
+                                                )
+                                            )}
+                                        </span>
+                                    </>
+                                ) : (
+                                    <>
+                                        Premier dossier généré :{' '}
+                                        <span className="pret-code">
+                                            {formatDossierPreview(form.dossierPrefix, form.dossierStartNumber ?? 1)}
+                                        </span>{' '}
+                                        → suivant :{' '}
+                                        <span className="pret-code">
+                                            {formatDossierPreview(
+                                                form.dossierPrefix,
+                                                (form.dossierStartNumber ?? 1) + 1
+                                            )}
+                                        </span>
+                                    </>
+                                )}
+                            </div>
                         </div>
                     </div>
 
