@@ -334,8 +334,7 @@ const PretRequestsPage: React.FC = () => {
                 <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                         <h2>
-                            {selectedPrestationMeta ? selectedPrestationMeta.label : 'Demandes de prêt & don'} (
-                            {items.length})
+                            {selectedPrestationMeta ? selectedPrestationMeta.label : 'Demandes de Prêt & Don'}
                         </h2>
                         {activeYear && <span className="pret-badge pink">Année {activeYear}</span>}
                         {access?.structureLabel && (
@@ -354,10 +353,6 @@ const PretRequestsPage: React.FC = () => {
                             </span>
                         )}
                     </div>
-                    <p>
-                        File d’instruction métier, filtrage par prestation et année pour vos traitements groupés (envoi
-                        DAF, visa financier, ordres de virement en masse).
-                    </p>
                 </div>
                 <div className="pret-actions">
                     <button

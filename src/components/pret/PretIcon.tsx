@@ -26,6 +26,8 @@ export type PretIconName =
     | 'user'
     | 'logout'
     | 'download'
+    | 'upload'
+    | 'moreVertical'
     | 'chevronDown'
     | 'chevron';
 
@@ -239,6 +241,22 @@ export const PretIcon: React.FC<Props> = ({ name, size = 16 }) => {
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                     <polyline points="7 10 12 15 17 10" />
                     <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+            );
+        case 'upload':
+            return (
+                <svg {...common}>
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="17 8 12 3 7 8" />
+                    <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+            );
+        case 'moreVertical':
+            return (
+                <svg {...common}>
+                    <circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none" />
+                    <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+                    <circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none" />
                 </svg>
             );
         case 'chevronDown':

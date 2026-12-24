@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { extractPretError, pretReferentielApi } from '../../api/pret/pretApi';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { extractPretError, pretPrestationApi, pretReferentielApi } from '../../api/pret/pretApi';
 import { PretArabicInput } from '../../components/pret/PretArabicInput';
 import { PretConfirmDialog } from '../../components/pret/PretConfirmDialog';
 import { PretIcon } from '../../components/pret/PretIcon';
@@ -12,6 +12,7 @@ import {
 } from '../../components/pret/pretInputUtils';
 import { usePretAccess } from '../../hooks/pret/PretAccessContext';
 import type {
+    PretPrestationItem,
     PretReferentielCatalog,
     PretReferentielItem,
     PretRuleTypeReferentiel,
@@ -36,6 +37,7 @@ interface EditModalState {
     label: string;
     labelAr: string;
     active: boolean;
+    prestationIds?: number[];
 }
 
 const PretParametersPage: React.FC = () => {
@@ -45,22 +47,46 @@ const PretParametersPage: React.FC = () => {
 
     const [section, setSection] = useState<ParamSection>('rules');
     const [catalog, setCatalog] = useState<PretReferentielCatalog | null>(null);
+    const [prestations, setPrestations] = useState<PretPrestationItem[]>([]);
     const [selectedRuleCode, setSelectedRuleCode] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
 
     const [modal, setModal] = useState<EditModalState | null>(null);
+    const [prestationSearch, setPrestationSearch] = useState('');
+    const [prestationDropdownOpen, setPrestationDropdownOpen] = useState(false);
+    const prestationPickerRef = useRef<HTMLDivElement | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<{
         id: number;
         label: string;
         isRuleType?: boolean;
     } | null>(null);
 
+    useEffect(() => {
+        if (!prestationDropdownOpen) return;
+        const onPointerDown = (e: MouseEvent) => {
+            if (prestationPickerRef.current && !prestationPickerRef.current.contains(e.target as Node)) {
+                setPrestationDropdownOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', onPointerDown);
+        return () => document.removeEventListener('mousedown', onPointerDown);
+    }, [prestationDropdownOpen]);
+
+    useEffect(() => {
+        setPrestationSearch('');
+        setPrestationDropdownOpen(false);
+    }, [modal?.mode, modal?.id, modal?.listCode]);
+
     const load = useCallback(async () => {
         setLoading(true);
         try {
-            const data = await pretReferentielApi.getCatalog();
+            const [data, presList] = await Promise.all([
+                pretReferentielApi.getCatalog(),
+                pretPrestationApi.list().catch(() => [] as PretPrestationItem[]),
+            ]);
             setCatalog(data);
+            setPrestations(presList);
             setSelectedRuleCode((cur) => {
                 if (cur && data.eligibilityRuleTypes.some((r) => r.code === cur)) return cur;
                 return data.eligibilityRuleTypes[0]?.code || null;
@@ -163,6 +189,7 @@ const PretParametersPage: React.FC = () => {
             label: '',
             labelAr: '',
             active: true,
+            prestationIds: listCode === 'STRUCTURE_METIER' ? [] : undefined,
         });
     };
 
@@ -170,6 +197,16 @@ const PretParametersPage: React.FC = () => {
         item: PretReferentielItem,
         listCode: 'ELIGIBILITY_RULE_VALUE' | SimpleListCode
     ) => {
+        const linkedPrestationIds =
+            listCode === 'STRUCTURE_METIER'
+                ? prestations
+                      .filter(
+                          (p) =>
+                              p.structureCode &&
+                              p.structureCode.trim().toUpperCase() === item.code.trim().toUpperCase()
+                      )
+                      .map((p) => p.id)
+                : undefined;
         setModal({
             mode: 'edit',
             listCode,
@@ -179,6 +216,18 @@ const PretParametersPage: React.FC = () => {
             label: item.label,
             labelAr: item.labelAr || '',
             active: item.active,
+            prestationIds: linkedPrestationIds,
+        });
+    };
+
+    const toggleModalPrestation = (prestationId: number) => {
+        setModal((prev) => {
+            if (!prev) return prev;
+            const current = prev.prestationIds || [];
+            const next = current.includes(prestationId)
+                ? current.filter((id) => id !== prestationId)
+                : [...current, prestationId];
+            return { ...prev, prestationIds: next };
         });
     };
 
@@ -187,6 +236,7 @@ const PretParametersPage: React.FC = () => {
         if (!modal || saving) return;
         setSaving(true);
         try {
+            const isStructure = modal.listCode === 'STRUCTURE_METIER';
             if (modal.mode === 'create') {
                 const created = await pretReferentielApi.create({
                     listCode: modal.listCode,
@@ -195,6 +245,7 @@ const PretParametersPage: React.FC = () => {
                     label: modal.label.trim(),
                     labelAr: modal.labelAr.trim() || undefined,
                     active: modal.active,
+                    prestationIds: isStructure ? modal.prestationIds || [] : undefined,
                 });
                 toast.success('Paramètre ajouté', `« ${created.label} » a été ajouté à la liste.`);
                 if (modal.listCode === 'ELIGIBILITY_RULE_TYPE') {
@@ -205,6 +256,7 @@ const PretParametersPage: React.FC = () => {
                     label: modal.label.trim(),
                     labelAr: modal.labelAr.trim() || undefined,
                     active: modal.active,
+                    prestationIds: isStructure ? modal.prestationIds || [] : undefined,
                 });
                 toast.success('Paramètre mis à jour', `« ${updated.label} » a été enregistré.`);
             }
@@ -359,11 +411,7 @@ const PretParametersPage: React.FC = () => {
             <div className="pret-heading">
                 <div>
                     <h2>Paramètres des listes de choix</h2>
-                    <p>
-                        Gérez ici l’ensemble des valeurs proposées dans les listes déroulantes du module : conditions
-                        d’éligibilité et seuils liés, structures métier, échelles, types de frais, étapes adhérent,
-                        rôles workflow et motifs de rejet.
-                    </p>
+                    
                 </div>
             </div>
 
@@ -392,7 +440,6 @@ const PretParametersPage: React.FC = () => {
                         onClick={() => setSection('structures')}
                     >
                         <span>Structures métier</span>
-                        <span className="pret-badge">{catalog?.structuresMetier?.length ?? 0}</span>
                     </button>
                     <button
                         type="button"
@@ -528,13 +575,7 @@ const PretParametersPage: React.FC = () => {
                                             )}
                                         </div>
 
-                                        <div className="pret-note" style={{ marginBottom: 16 }}>
-                                            Lorsque le gestionnaire sélectionne{' '}
-                                            <strong>« {selectedRule.label} »</strong> dans le champ{' '}
-                                            <em>Type de règle de contrôle</em> d’une prestation ou d’un type, la liste{' '}
-                                            <em>Seuil / Valeur de référence</em> propose automatiquement les valeurs
-                                            ci-dessous.
-                                        </div>
+                                        
 
                                         <div className="pret-spread" style={{ marginBottom: 12 }}>
                                             <h4 className="pret-section-title">
@@ -645,15 +686,139 @@ const PretParametersPage: React.FC = () => {
                         </div>
                     )}
 
-                    {section === 'structures' &&
-                        renderSimpleTable(
-                            'Structures métier',
-                            'Entités ou divisions chargées du traitement des prestations et dossiers. Chaque prestation et gestionnaire métier peut être rattaché à une structure.',
-                            'Ajouter une structure',
-                            'Code',
-                            'STRUCTURE_METIER',
-                            catalog.structuresMetier || []
-                        )}
+                    {section === 'structures' && (
+                        <div className="pret-panel">
+                            <div className="pret-panel-head">
+                                <div>
+                                    <h3 className="pret-panel-title">
+                                        Structures métier ({(catalog.structuresMetier || []).length})
+                                    </h3>
+                                    <span className="pret-sub">
+                                        Entités ou divisions chargées du traitement des prestations et dossiers.
+                                        Sélectionnez les prestations rattachées à chaque structure.
+                                    </span>
+                                </div>
+                                {canWrite && (
+                                    <button
+                                        type="button"
+                                        className="pret-btn small"
+                                        onClick={() => openAddSimpleItem('STRUCTURE_METIER')}
+                                    >
+                                        <PretIcon name="plus" size={14} /> Ajouter une structure
+                                    </button>
+                                )}
+                            </div>
+                            <div className="pret-table-wrap">
+                                <div className="pret-table-scroll">
+                                    <table className="pret-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Code</th>
+                                                <th>Libellé (FR)</th>
+                                                <th>Libellé (AR)</th>
+                                                <th>Prestations incluses</th>
+                                                <th>Statut</th>
+                                                <th>Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {(catalog.structuresMetier || []).length === 0 ? (
+                                                <tr>
+                                                    <td colSpan={6}>
+                                                        <div className="pret-empty">
+                                                            <strong>Aucune structure configurée</strong>
+                                                            Cliquez sur « Ajouter une structure » pour créer une
+                                                            structure métier.
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ) : (
+                                                (catalog.structuresMetier || []).map((item) => {
+                                                    const linked = prestations.filter(
+                                                        (p) =>
+                                                            p.structureCode &&
+                                                            p.structureCode.trim().toUpperCase() ===
+                                                                item.code.trim().toUpperCase()
+                                                    );
+                                                    return (
+                                                        <tr key={item.id}>
+                                                            <td>
+                                                                <span className="pret-code">{item.code}</span>
+                                                            </td>
+                                                            <td>
+                                                                <strong>{item.label}</strong>
+                                                            </td>
+                                                            <td dir="rtl">{item.labelAr || '—'}</td>
+                                                            <td>
+                                                                {linked.length > 0 ? (
+                                                                    <div
+                                                                        style={{
+                                                                            display: 'flex',
+                                                                            flexWrap: 'wrap',
+                                                                            gap: 5,
+                                                                        }}
+                                                                    >
+                                                                        {linked.map((p) => (
+                                                                            <span
+                                                                                key={p.id}
+                                                                                className="pret-badge navy"
+                                                                            >
+                                                                                {p.label}
+                                                                            </span>
+                                                                        ))}
+                                                                    </div>
+                                                                ) : (
+                                                                    <span className="pret-sub">
+                                                                        Aucune prestation rattachée
+                                                                    </span>
+                                                                )}
+                                                            </td>
+                                                            <td>
+                                                                <span
+                                                                    className={`pret-badge ${
+                                                                        item.active ? 'success' : 'danger'
+                                                                    }`}
+                                                                >
+                                                                    {item.active ? 'Actif' : 'Inactif'}
+                                                                </span>
+                                                            </td>
+                                                            <td>
+                                                                {canWrite && (
+                                                                    <div className="pret-actions">
+                                                                        <button
+                                                                            type="button"
+                                                                            className="pret-btn small secondary"
+                                                                            onClick={() =>
+                                                                                openEditItem(item, 'STRUCTURE_METIER')
+                                                                            }
+                                                                        >
+                                                                            <PretIcon name="edit" size={13} /> Modifier
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="pret-btn small ghost"
+                                                                            onClick={() =>
+                                                                                setDeleteTarget({
+                                                                                    id: item.id,
+                                                                                    label: item.label,
+                                                                                })
+                                                                            }
+                                                                        >
+                                                                            <PretIcon name="trash" size={13} />
+                                                                        </button>
+                                                                    </div>
+                                                                )}
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    )}
 
                     {section === 'echelles' &&
                         renderSimpleTable(
@@ -801,6 +966,224 @@ const PretParametersPage: React.FC = () => {
                                     onChange={(v) => setModal({ ...modal, labelAr: v })}
                                 />
                             </div>
+
+                            {modal.listCode === 'STRUCTURE_METIER' && (() => {
+                                const selectedIds = modal.prestationIds || [];
+                                const selectedPrestations = prestations.filter((p) => selectedIds.includes(p.id));
+                                const needle = prestationSearch.trim().toLowerCase();
+                                const availableOptions = prestations.filter(
+                                    (p) =>
+                                        !selectedIds.includes(p.id) &&
+                                        (!needle ||
+                                            p.label.toLowerCase().includes(needle) ||
+                                            p.code.toLowerCase().includes(needle))
+                                );
+
+                                return (
+                                    <div className="pret-field full" style={{ marginTop: 6 }}>
+                                        <div className="pret-spread" style={{ marginBottom: 6 }}>
+                                            <label style={{ margin: 0 }}>
+                                                Prestations incluses dans cette structure ({selectedIds.length}{' '}
+                                                sélectionnée{selectedIds.length > 1 ? 's' : ''})
+                                            </label>
+                                            {selectedIds.length > 0 && (
+                                                <button
+                                                    type="button"
+                                                    className="pret-perm-toggle-all"
+                                                    onClick={() => setModal({ ...modal, prestationIds: [] })}
+                                                >
+                                                    Tout retirer
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        {prestations.length === 0 ? (
+                                            <div className="pret-note">
+                                                Aucune prestation n’a encore été créée. Vous pourrez les rattacher ici
+                                                ou directement depuis l’écran Prestations &amp; versions.
+                                            </div>
+                                        ) : (
+                                            <>
+                                                {/* Searchable select input */}
+                                                <div ref={prestationPickerRef} style={{ position: 'relative' }}>
+                                                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                                        <input
+                                                            type="text"
+                                                            value={prestationSearch}
+                                                            placeholder="Rechercher et sélectionner une prestation…"
+                                                            onFocus={() => setPrestationDropdownOpen(true)}
+                                                            onChange={(e) => {
+                                                                setPrestationSearch(e.target.value);
+                                                                setPrestationDropdownOpen(true);
+                                                            }}
+                                                            style={{ width: '100%', paddingRight: 34 }}
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            aria-label="Ouvrir la liste des prestations"
+                                                            onClick={() => setPrestationDropdownOpen((v) => !v)}
+                                                            style={{
+                                                                position: 'absolute',
+                                                                right: 8,
+                                                                border: 0,
+                                                                background: 'transparent',
+                                                                cursor: 'pointer',
+                                                                color: 'var(--muted, #5C707C)',
+                                                                display: 'inline-flex',
+                                                                alignItems: 'center',
+                                                                padding: 4,
+                                                            }}
+                                                        >
+                                                            <PretIcon name="chevronDown" size={15} />
+                                                        </button>
+                                                    </div>
+
+                                                    {prestationDropdownOpen && (
+                                                        <div
+                                                            role="listbox"
+                                                            style={{
+                                                                position: 'absolute',
+                                                                bottom: 'calc(100% + 4px)',
+                                                                left: 0,
+                                                                right: 0,
+                                                                zIndex: 50,
+                                                                background: '#fff',
+                                                                border: '1px solid #C8DCE8',
+                                                                borderRadius: 10,
+                                                                boxShadow: '0 -10px 24px rgba(2, 83, 115, 0.14)',
+                                                                maxHeight: 200,
+                                                                overflowY: 'auto',
+                                                                padding: 4,
+                                                            }}
+                                                        >
+                                                            {availableOptions.length === 0 ? (
+                                                                <div
+                                                                    style={{
+                                                                        padding: '10px 12px',
+                                                                        fontSize: 12.5,
+                                                                        color: 'var(--muted, #5C707C)',
+                                                                    }}
+                                                                >
+                                                                    {selectedIds.length === prestations.length
+                                                                        ? 'Toutes les prestations sont déjà ajoutées.'
+                                                                        : 'Aucune prestation ne correspond à votre recherche.'}
+                                                                </div>
+                                                            ) : (
+                                                                availableOptions.map((p) => (
+                                                                    <button
+                                                                        key={p.id}
+                                                                        type="button"
+                                                                        role="option"
+                                                                        onClick={() => {
+                                                                            toggleModalPrestation(p.id);
+                                                                            setPrestationSearch('');
+                                                                        }}
+                                                                        style={{
+                                                                            width: '100%',
+                                                                            textAlign: 'left',
+                                                                            border: 0,
+                                                                            background: 'transparent',
+                                                                            padding: '8px 10px',
+                                                                            borderRadius: 7,
+                                                                            cursor: 'pointer',
+                                                                            display: 'flex',
+                                                                            alignItems: 'center',
+                                                                            justifyContent: 'space-between',
+                                                                            gap: 8,
+                                                                            fontSize: 13.5,
+                                                                            color: 'var(--fos-navy, #025373)',
+                                                                            fontWeight: 600,
+                                                                        }}
+                                                                        onMouseEnter={(e) => {
+                                                                            e.currentTarget.style.background = '#EEF6FA';
+                                                                        }}
+                                                                        onMouseLeave={(e) => {
+                                                                            e.currentTarget.style.background = 'transparent';
+                                                                        }}
+                                                                    >
+                                                                        <span>{p.label}</span>
+                                                                        {p.structureLabel &&
+                                                                            p.structureCode?.trim().toUpperCase() !==
+                                                                                modal.code.trim().toUpperCase() && (
+                                                                                <small
+                                                                                    style={{
+                                                                                        fontWeight: 500,
+                                                                                        fontSize: 11.5,
+                                                                                        color: 'var(--muted, #5C707C)',
+                                                                                    }}
+                                                                                >
+                                                                                    {p.structureLabel}
+                                                                                </small>
+                                                                            )}
+                                                                    </button>
+                                                                ))
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+
+                                                {/* Box underneath displaying only the names of selected prestations */}
+                                                <div
+                                                    style={{
+                                                        marginTop: 10,
+                                                        minHeight: 54,
+                                                        padding: 10,
+                                                        borderRadius: 10,
+                                                        border: '1px solid #D8E4EC',
+                                                        background: '#F8FBFD',
+                                                        display: 'flex',
+                                                        flexWrap: 'wrap',
+                                                        alignItems: 'center',
+                                                        gap: 8,
+                                                    }}
+                                                >
+                                                    {selectedPrestations.length === 0 ? (
+                                                        <span style={{ fontSize: 12.5, color: 'var(--muted, #5C707C)' }}>
+                                                            Aucune prestation sélectionnée.
+                                                        </span>
+                                                    ) : (
+                                                        selectedPrestations.map((p) => (
+                                                            <span
+                                                                key={p.id}
+                                                                style={{
+                                                                    display: 'inline-flex',
+                                                                    alignItems: 'center',
+                                                                    gap: 6,
+                                                                    padding: '5px 10px',
+                                                                    borderRadius: 999,
+                                                                    background: '#fff',
+                                                                    border: '1px solid #C8DCE8',
+                                                                    color: 'var(--fos-navy, #025373)',
+                                                                    fontSize: 13,
+                                                                    fontWeight: 600,
+                                                                }}
+                                                            >
+                                                                <span>{p.label}</span>
+                                                                <button
+                                                                    type="button"
+                                                                    aria-label={`Retirer ${p.label}`}
+                                                                    onClick={() => toggleModalPrestation(p.id)}
+                                                                    style={{
+                                                                        border: 0,
+                                                                        background: 'transparent',
+                                                                        cursor: 'pointer',
+                                                                        color: 'var(--muted, #5C707C)',
+                                                                        display: 'inline-flex',
+                                                                        alignItems: 'center',
+                                                                        padding: 0,
+                                                                    }}
+                                                                >
+                                                                    <PretIcon name="close" size={13} />
+                                                                </button>
+                                                            </span>
+                                                        ))
+                                                    )}
+                                                </div>
+                                            </>
+                                        )}
+                                    </div>
+                                );
+                            })()}
                         </div>
                     </form>
                 )}

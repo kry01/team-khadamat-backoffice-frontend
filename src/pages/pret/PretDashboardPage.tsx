@@ -63,10 +63,9 @@ const PretDashboardPage: React.FC = () => {
         <div className="pret-stack">
             <div className="pret-heading">
                 <div>
-                    <h2>Vue d’ensemble — Module Prêts & Dons</h2>
+                    <h2>Vue d’ensemble Module Prêts & Dons</h2>
                     <p>
-                        Bienvenue {access?.displayName || ''} — retrouvez vos indicateurs et vos accès directs selon
-                        vos habilitations.
+                        Bienvenue {access?.displayName || ''}
                     </p>
                 </div>
                 {canSeeConfig && (

@@ -161,10 +161,7 @@ const PretAdherentsPage: React.FC = () => {
             <div className="pret-heading">
                 <div>
                     <h2>Référentiel des Adhérents</h2>
-                    <p>
-                        Consultez, créez et mettez à jour les fiches adhérents ; les informations du profil sont
-                        automatiquement actualisées sur le portail adhérent.
-                    </p>
+                    
                 </div>
                 {canWrite && (
                     <button type="button" className="pret-btn" onClick={openCreate}>

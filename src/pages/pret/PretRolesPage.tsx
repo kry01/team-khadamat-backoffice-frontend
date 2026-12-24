@@ -1,12 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { extractPretError, pretRoleApi } from '../../api/pret/pretApi';
+import { extractPretError, pretReferentielApi, pretRoleApi } from '../../api/pret/pretApi';
 import { PretConfirmDialog } from '../../components/pret/PretConfirmDialog';
 import { PretIcon } from '../../components/pret/PretIcon';
 import { PretModal } from '../../components/pret/PretModal';
 import { usePretToast } from '../../components/pret/PretToast';
 import { usePretAccess } from '../../hooks/pret/PretAccessContext';
-import type { PretPermissionItem, PretRoleItem } from '../../model/pret/pretTypes';
+import type { PretPermissionItem, PretReferentielItem, PretRoleItem } from '../../model/pret/pretTypes';
+
+function slugifyRoleCode(name: string, parentCode?: string): string {
+    const clean = name
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+    if (!clean) return '';
+    const raw = parentCode ? `${parentCode}_${clean}` : clean;
+    return raw.slice(0, 50);
+}
 
 const PretRolesPage: React.FC = () => {
     const { hasPermission, refreshAccess } = usePretAccess();
@@ -16,12 +28,14 @@ const PretRolesPage: React.FC = () => {
 
     const [roles, setRoles] = useState<PretRoleItem[]>([]);
     const [catalog, setCatalog] = useState<PretPermissionItem[]>([]);
+    const [structures, setStructures] = useState<PretReferentielItem[]>([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
 
     const [selectedId, setSelectedId] = useState<number | null>(null);
     const [editName, setEditName] = useState('');
     const [editDesc, setEditDesc] = useState('');
+    const [editStructureCode, setEditStructureCode] = useState('');
     const [editPerms, setEditPerms] = useState<string[]>([]);
 
     // View mode: per-role editor vs Roles × Demande Blocks matrix
@@ -29,11 +43,14 @@ const PretRolesPage: React.FC = () => {
     const [matrixPerms, setMatrixPerms] = useState<Record<number, string[]>>({});
     const [matrixDirtyIds, setMatrixDirtyIds] = useState<number[]>([]);
 
-    // Create Role Modal
+    // Create Role / Sub-role Modal
     const [createOpen, setCreateOpen] = useState(false);
+    const [createParentRole, setCreateParentRole] = useState<PretRoleItem | null>(null);
     const [newCode, setNewCode] = useState('');
+    const [codeManuallyEdited, setCodeManuallyEdited] = useState(false);
     const [newName, setNewName] = useState('');
     const [newDesc, setNewDesc] = useState('');
+    const [newStructureCode, setNewStructureCode] = useState('');
     const [newPerms, setNewPerms] = useState<string[]>(['dashboard:read']);
 
     const [deleteTarget, setDeleteTarget] = useState<PretRoleItem | null>(null);
@@ -53,6 +70,35 @@ const PretRolesPage: React.FC = () => {
         [catalog]
     );
 
+    const topLevelRoles = useMemo(() => roles.filter((r) => !r.parentRoleId), [roles]);
+
+    const subRolesByParent = useMemo(() => {
+        const map = new Map<number, PretRoleItem[]>();
+        for (const r of roles) {
+            if (r.parentRoleId) {
+                const list = map.get(r.parentRoleId) || [];
+                list.push(r);
+                map.set(r.parentRoleId, list);
+            }
+        }
+        return map;
+    }, [roles]);
+
+    // Ordered list for matrix columns (each big role followed immediately by its sub-roles)
+    const orderedRoles = useMemo(() => {
+        const out: PretRoleItem[] = [];
+        for (const parent of topLevelRoles) {
+            out.push(parent);
+            const children = subRolesByParent.get(parent.id) || [];
+            out.push(...children);
+        }
+        // Append any orphan role defensively
+        for (const r of roles) {
+            if (!out.some((x) => x.id === r.id)) out.push(r);
+        }
+        return out;
+    }, [topLevelRoles, subRolesByParent, roles]);
+
     const syncMatrixFromRoles = useCallback((roleList: PretRoleItem[]) => {
         const next: Record<number, string[]> = {};
         for (const r of roleList) {
@@ -66,12 +112,14 @@ const PretRolesPage: React.FC = () => {
         async (keepSelectedId?: number | null) => {
             setLoading(true);
             try {
-                const [roleList, permList] = await Promise.all([
+                const [roleList, permList, structList] = await Promise.all([
                     pretRoleApi.list(),
                     pretRoleApi.listPermissions(),
+                    pretReferentielApi.listStructures().catch(() => [] as PretReferentielItem[]),
                 ]);
                 setRoles(roleList);
                 setCatalog(permList);
+                setStructures(structList);
                 syncMatrixFromRoles(roleList);
                 const nextId =
                     keepSelectedId && roleList.some((r) => r.id === keepSelectedId)
@@ -100,6 +148,7 @@ const PretRolesPage: React.FC = () => {
         if (!selectedRole) return;
         setEditName(selectedRole.name);
         setEditDesc(selectedRole.description || '');
+        setEditStructureCode(selectedRole.structureCode || '');
         setEditPerms(selectedRole.permissions);
     }, [selectedRole]);
 
@@ -116,23 +165,41 @@ const PretRolesPage: React.FC = () => {
         return Array.from(merged);
     };
 
+    const openCreateModal = (parent: PretRoleItem | null) => {
+        setCreateParentRole(parent);
+        setNewCode('');
+        setCodeManuallyEdited(false);
+        setNewName('');
+        setNewDesc('');
+        setNewStructureCode(parent?.structureCode || '');
+        setNewPerms(parent ? [...parent.permissions] : ['dashboard:read']);
+        setCreateOpen(true);
+    };
+
     const handleCreateRole = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!canWrite || saving) return;
+        const finalCode = (newCode.trim() || slugifyRoleCode(newName, createParentRole?.code)).toUpperCase();
+        if (finalCode.length < 2) {
+            toast.warning('Code requis', 'Veuillez renseigner un nom ou un code valide pour le rôle.');
+            return;
+        }
         setSaving(true);
         try {
             const created = await pretRoleApi.create({
-                code: newCode.trim().toUpperCase(),
+                code: finalCode,
                 name: newName.trim(),
                 description: newDesc.trim(),
                 permissions: newPerms,
+                parentRoleId: createParentRole ? createParentRole.id : null,
+                structureCode: newStructureCode.trim() || null,
             });
-            toast.success('Rôle créé', `Le rôle « ${created.name} » (${created.permissions.length} autorisations) a été créé.`);
+            toast.success(
+                createParentRole ? 'Sous-rôle créé' : 'Rôle créé',
+                `Le ${createParentRole ? 'sous-rôle' : 'rôle'} « ${created.name} » (${created.permissions.length} autorisations) a été créé.`
+            );
             setCreateOpen(false);
-            setNewCode('');
-            setNewName('');
-            setNewDesc('');
-            setNewPerms(['dashboard:read']);
+            setCreateParentRole(null);
             await load(created.id);
         } catch (err) {
             toast.error('Création impossible', extractPretError(err));
@@ -149,6 +216,7 @@ const PretRolesPage: React.FC = () => {
             const updated = await pretRoleApi.update(selectedRole.id, {
                 name: editName.trim(),
                 description: editDesc.trim(),
+                structureCode: selectedRole.permissionsLocked ? null : editStructureCode.trim() || null,
             });
             toast.success('Informations enregistrées', `Le rôle « ${updated.name} » a été mis à jour.`);
             await load(updated.id);
@@ -241,11 +309,8 @@ const PretRolesPage: React.FC = () => {
         <div className="pret-stack">
             <div className="pret-heading">
                 <div>
-                    <h2>Rôles & habilitations</h2>
-                    <p>
-                        Créez des rôles métier, sélectionnez précisément leurs permissions, puis attribuez-les aux
-                        utilisateurs depuis l’écran Utilisateurs.
-                    </p>
+                    <h2>Rôles &amp; habilitations</h2>
+                    
                 </div>
                 <div className="pret-actions">
                     {canAssignUsers && (
@@ -257,13 +322,7 @@ const PretRolesPage: React.FC = () => {
                         <button
                             type="button"
                             className="pret-btn"
-                            onClick={() => {
-                                setNewCode('');
-                                setNewName('');
-                                setNewDesc('');
-                                setNewPerms(['dashboard:read']);
-                                setCreateOpen(true);
-                            }}
+                            onClick={() => openCreateModal(null)}
                         >
                             <PretIcon name="plus" size={15} /> Créer un rôle
                         </button>
@@ -307,7 +366,8 @@ const PretRolesPage: React.FC = () => {
                         <div>
                             <h3 className="pret-panel-title">Visibilité des blocs dans le traitement d’une demande</h3>
                             <span className="pret-sub">
-                                Choisissez pour chaque rôle quels blocs sont affichés sur la page détail d’une demande.
+                                Choisissez pour chaque rôle ou sous-rôle quels blocs sont affichés sur la page détail
+                                d’une demande.
                             </span>
                         </div>
                         {canWrite && (
@@ -335,17 +395,12 @@ const PretRolesPage: React.FC = () => {
                         )}
                     </div>
 
-                    <div className="pret-note">
-                        Le bloc <strong>Avancement du workflow</strong> reste toujours visible pour tous les rôles afin
-                        de suivre l’étape courante du dossier.
-                    </div>
-
                     <div className="pret-table-scroll">
                         <table className="pret-table">
                             <thead>
                                 <tr>
                                     <th style={{ minWidth: 260 }}>Bloc de la demande</th>
-                                    {roles.map((role) => {
+                                    {orderedRoles.map((role) => {
                                         const perms = matrixPerms[role.id] || [];
                                         const allChecked =
                                             blockPermissions.length > 0 &&
@@ -354,19 +409,25 @@ const PretRolesPage: React.FC = () => {
                                         return (
                                             <th
                                                 key={role.id}
-                                                style={{ textAlign: 'center', minWidth: 130, verticalAlign: 'top' }}
+                                                style={{ textAlign: 'center', minWidth: 145, verticalAlign: 'top' }}
                                             >
                                                 <div
                                                     style={{
                                                         display: 'flex',
                                                         flexDirection: 'column',
                                                         alignItems: 'center',
-                                                        gap: 5,
+                                                        gap: 4,
                                                     }}
                                                 >
                                                     <span style={{ color: 'var(--fos-navy)', fontWeight: 700 }}>
+                                                        {role.parentRoleId ? '↳ ' : ''}
                                                         {role.name}
                                                     </span>
+                                                    {role.structureLabel && (
+                                                        <span className="pret-badge navy" style={{ fontSize: 10.5 }}>
+                                                            {role.structureLabel}
+                                                        </span>
+                                                    )}
                                                     {role.permissionsLocked ? (
                                                         <span className="pret-badge">Protégé</span>
                                                     ) : (
@@ -392,7 +453,7 @@ const PretRolesPage: React.FC = () => {
                                         <strong>Avancement du workflow</strong>
                                         <span className="pret-sub">Toujours visible (obligatoire)</span>
                                     </td>
-                                    {roles.map((role) => (
+                                    {orderedRoles.map((role) => (
                                         <td key={role.id} style={{ textAlign: 'center' }}>
                                             <span className="pret-badge success">Toujours</span>
                                         </td>
@@ -403,7 +464,7 @@ const PretRolesPage: React.FC = () => {
                                         <td>
                                             <strong>{block.label}</strong>
                                         </td>
-                                        {roles.map((role) => {
+                                        {orderedRoles.map((role) => {
                                             const perms = matrixPerms[role.id] || [];
                                             const checked = perms.includes(block.code);
                                             const locked = !canWrite || role.permissionsLocked || saving;
@@ -435,21 +496,112 @@ const PretRolesPage: React.FC = () => {
                         <div className="pret-panel-head" style={{ marginBottom: 4 }}>
                             <strong style={{ fontSize: 13, color: '#025373' }}>Rôles ({roles.length})</strong>
                         </div>
-                        {roles.map((role) => (
-                            <button
-                                key={role.id}
-                                type="button"
-                                className={`pret-role-btn${selectedRole?.id === role.id ? ' active' : ''}`}
-                                onClick={() => setSelectedId(role.id)}
-                            >
-                                <strong>{role.name}</strong>
-                                <small>
-                                    {role.permissions.length} permission{role.permissions.length > 1 ? 's' : ''} ·{' '}
-                                    {role.assignedUsersCount} utilisateur{role.assignedUsersCount > 1 ? 's' : ''}
-                                    {role.permissionsLocked ? ' · Protégé' : ''}
-                                </small>
-                            </button>
-                        ))}
+                        {topLevelRoles.map((parent) => {
+                            const children = subRolesByParent.get(parent.id) || [];
+                            return (
+                                <div key={parent.id} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                        <button
+                                            type="button"
+                                            className={`pret-role-btn${selectedRole?.id === parent.id ? ' active' : ''}`}
+                                            onClick={() => setSelectedId(parent.id)}
+                                        >
+                                            <div className="pret-spread" style={{ alignItems: 'center', gap: 6 }}>
+                                                <strong>{parent.name}</strong>
+                                                {children.length > 0 && (
+                                                    <span className="pret-badge" style={{ fontSize: 10.5 }}>
+                                                        {children.length} sous-rôle{children.length > 1 ? 's' : ''}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {parent.structureLabel && (
+                                                <span
+                                                    className="pret-badge navy"
+                                                    style={{ alignSelf: 'flex-start', fontSize: 10.5, marginTop: 2 }}
+                                                >
+                                                    {parent.structureLabel}
+                                                </span>
+                                            )}
+                                            <small>
+                                                {parent.permissions.length} permission
+                                                {parent.permissions.length > 1 ? 's' : ''} ·{' '}
+                                                {parent.assignedUsersCount} utilisateur
+                                                {parent.assignedUsersCount > 1 ? 's' : ''}
+                                                {parent.permissionsLocked ? ' · Protégé' : ''}
+                                            </small>
+                                        </button>
+
+                                        {/* Sub-roles indented inside this big role */}
+                                        {(children.length > 0 || canWrite) && (
+                                            <div
+                                                style={{
+                                                    marginLeft: 14,
+                                                    paddingLeft: 10,
+                                                    borderLeft: '2px solid #D3E3EC',
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    gap: 5,
+                                                }}
+                                            >
+                                                {children.map((sub) => (
+                                                    <button
+                                                        key={sub.id}
+                                                        type="button"
+                                                        className={`pret-role-btn${selectedRole?.id === sub.id ? ' active' : ''
+                                                            }`}
+                                                        style={{ padding: '8px 10px' }}
+                                                        onClick={() => setSelectedId(sub.id)}
+                                                    >
+                                                        <strong style={{ fontSize: 13 }}>{sub.name}</strong>
+                                                        {sub.structureLabel ? (
+                                                            <span
+                                                                className="pret-badge navy"
+                                                                style={{
+                                                                    alignSelf: 'flex-start',
+                                                                    fontSize: 10.5,
+                                                                    marginTop: 2,
+                                                                }}
+                                                            >
+                                                                {sub.structureLabel}
+                                                            </span>
+                                                        ) : (
+                                                            <span
+                                                                className="pret-badge"
+                                                                style={{
+                                                                    alignSelf: 'flex-start',
+                                                                    fontSize: 10.5,
+                                                                    marginTop: 2,
+                                                                }}
+                                                            >
+                                                                Toutes structures
+                                                            </span>
+                                                        )}
+                                                        <small>
+                                                            {sub.permissions.length} perm. · {sub.assignedUsersCount}{' '}
+                                                            util.
+                                                        </small>
+                                                    </button>
+                                                ))}
+                                                {canWrite && (
+                                                    <button
+                                                        type="button"
+                                                        className="pret-btn small secondary"
+                                                        style={{
+                                                            justifyContent: 'flex-start',
+                                                            fontSize: 12,
+                                                            padding: '5px 10px',
+                                                        }}
+                                                        onClick={() => openCreateModal(parent)}
+                                                    >
+                                                        <PretIcon name="plus" size={12} /> Ajouter un sous-rôle
+                                                    </button>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })}
                     </aside>
 
                     {selectedRole ? (
@@ -458,16 +610,37 @@ const PretRolesPage: React.FC = () => {
                                 <form onSubmit={handleSaveDetails} className="pret-stack">
                                     <div className="pret-panel-head" style={{ marginBottom: 0 }}>
                                         <div>
-                                            <h3 className="pret-panel-title">
-                                                {selectedRole.name}{' '}
-                                                <span className="pret-code">{selectedRole.code}</span>
-                                            </h3>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                                <h3 className="pret-panel-title" style={{ margin: 0 }}>
+                                                    {selectedRole.name}{' '}
+                                                    <span className="pret-code">{selectedRole.code}</span>
+                                                </h3>
+                                                {selectedRole.parentRoleName && (
+                                                    <span className="pret-badge pink">
+                                                        Sous-rôle de : {selectedRole.parentRoleName}
+                                                    </span>
+                                                )}
+                                                {selectedRole.structureLabel && (
+                                                    <span className="pret-badge navy">
+                                                        Structure : {selectedRole.structureLabel}
+                                                    </span>
+                                                )}
+                                            </div>
                                             <span className="pret-sub">
-                                                Les autorisations de tous les rôles attribués à un utilisateur se
-                                                cumulent.
+                                                Les autorisations et les structures métier de tous les rôles attribués à
+                                                un utilisateur se cumulent.
                                             </span>
                                         </div>
                                         <div className="pret-actions">
+                                            {canWrite && !selectedRole.parentRoleId && (
+                                                <button
+                                                    type="button"
+                                                    className="pret-btn small secondary"
+                                                    onClick={() => openCreateModal(selectedRole)}
+                                                >
+                                                    <PretIcon name="plus" size={14} /> Créer un sous-rôle
+                                                </button>
+                                            )}
                                             {canWrite && !selectedRole.systemRole && (
                                                 <button
                                                     type="button"
@@ -504,6 +677,35 @@ const PretRolesPage: React.FC = () => {
                                                 placeholder="Périmètre fonctionnel du rôle…"
                                             />
                                         </div>
+                                        {!selectedRole.permissionsLocked && (
+                                            <div className="pret-field full">
+                                                <label>Structure métier associée à ce rôle</label>
+                                                <select
+                                                    value={editStructureCode}
+                                                    onChange={(e) => setEditStructureCode(e.target.value)}
+                                                    disabled={!canWrite || saving}
+                                                >
+                                                    <option value="">
+                                                        Aucune
+                                                    </option>
+                                                    {structures.map((st) => (
+                                                        <option key={st.code} value={st.code}>
+                                                            {st.label} ({st.code})
+                                                        </option>
+                                                    ))}
+                                                    {editStructureCode &&
+                                                        !structures.some((st) => st.code === editStructureCode) && (
+                                                            <option value={editStructureCode}>
+                                                                {selectedRole.structureLabel || editStructureCode}
+                                                            </option>
+                                                        )}
+                                                </select>
+                                                <small style={{ color: 'var(--muted)', fontSize: 12 }}>
+                                                    Les utilisateurs affectés à ce rôle ne verront que les prestations
+                                                    et demandes relevant de cette structure métier.
+                                                </small>
+                                            </div>
+                                        )}
                                     </div>
                                 </form>
                             </div>
@@ -538,8 +740,11 @@ const PretRolesPage: React.FC = () => {
 
                                     {selectedRole.permissionsLocked && (
                                         <div className="pret-note">
-                                            Le rôle Administrateur dispose par défaut de l’ensemble des permissions et
-                                            reste protégé afin de préserver l’administration de la plateforme.
+                                            Le rôle Administrateur principal dispose par défaut de l’ensemble des
+                                            permissions et reste protégé. Pour créer un{' '}
+                                            <strong>sous-administrateur</strong> avec des permissions personnalisées ou
+                                            limité à une structure métier, cliquez sur{' '}
+                                            <strong>« + Créer un sous-rôle »</strong>.
                                         </div>
                                     )}
 
@@ -584,11 +789,19 @@ const PretRolesPage: React.FC = () => {
                 </div>
             )}
 
-            {/* MODAL: CREATE CUSTOM ROLE */}
+            {/* MODAL: CREATE CUSTOM ROLE OR SUB-ROLE */}
             <PretModal
                 open={createOpen}
-                title="Créer un nouveau rôle"
-                subtitle="Définissez le nom du rôle et cochez les permissions qu’il accorde."
+                title={
+                    createParentRole
+                        ? `Créer un sous-rôle dans « ${createParentRole.name} »`
+                        : 'Créer un nouveau rôle'
+                }
+                subtitle={
+                    createParentRole
+                        ? 'Nommez votre sous-rôle, rattachez-le à une structure métier et personnalisez librement ses permissions.'
+                        : 'Définissez le nom du rôle, sa structure métier éventuelle et cochez les permissions qu’il accorde.'
+                }
                 size="lg"
                 onClose={() => !saving && setCreateOpen(false)}
                 footer={
@@ -602,7 +815,8 @@ const PretRolesPage: React.FC = () => {
                             Annuler
                         </button>
                         <button type="submit" form="pret-create-role-form" className="pret-btn" disabled={saving}>
-                            <PretIcon name="check" size={15} /> {saving ? 'Création…' : 'Créer le rôle'}
+                            <PretIcon name="check" size={15} />{' '}
+                            {saving ? 'Création…' : createParentRole ? 'Créer le sous-rôle' : 'Créer le rôle'}
                         </button>
                     </>
                 }
@@ -610,31 +824,62 @@ const PretRolesPage: React.FC = () => {
                 <form id="pret-create-role-form" onSubmit={handleCreateRole} className="pret-stack">
                     <div className="pret-formgrid">
                         <div className="pret-field">
-                            <label>Code unique (ex: RESPONSABLE_PRET, CMR) *</label>
+                            <label>{createParentRole ? 'Nom du sous-rôle *' : 'Nom du rôle *'}</label>
                             <input
-                                value={newCode}
-                                onChange={(e) => setNewCode(e.target.value.toUpperCase())}
-                                placeholder="ex: GESTIONNAIRE_SENIOR"
-                                maxLength={50}
+                                value={newName}
+                                onChange={(e) => {
+                                    const val = e.target.value;
+                                    setNewName(val);
+                                    if (!codeManuallyEdited) {
+                                        setNewCode(slugifyRoleCode(val, createParentRole?.code));
+                                    }
+                                }}
+                                placeholder={
+                                    createParentRole?.code === 'ADMIN'
+                                        ? 'ex: Sous-Admin Logement'
+                                        : 'ex: Gestionnaire Prêts Sociaux'
+                                }
+                                maxLength={120}
                                 required
                             />
                         </div>
                         <div className="pret-field">
-                            <label>Nom du rôle *</label>
+                            <label>Code unique *</label>
                             <input
-                                value={newName}
-                                onChange={(e) => setNewName(e.target.value)}
-                                placeholder="ex: Responsable Paramétrage Prêts"
-                                maxLength={120}
+                                value={newCode}
+                                onChange={(e) => {
+                                    setCodeManuallyEdited(true);
+                                    setNewCode(e.target.value.toUpperCase());
+                                }}
+                                placeholder="Généré automatiquement depuis le nom"
+                                maxLength={50}
                                 required
                             />
+                        </div>
+                        <div className="pret-field full">
+                            <label>Structure métier associée</label>
+                            <select
+                                value={newStructureCode}
+                                onChange={(e) => setNewStructureCode(e.target.value)}
+                            >
+                                <option value="">Toutes les structures</option>
+                                {structures.map((st) => (
+                                    <option key={st.code} value={st.code}>
+                                        {st.label} ({st.code})
+                                    </option>
+                                ))}
+                            </select>
+                            <small style={{ color: 'var(--muted)', fontSize: 12 }}>
+                                Les utilisateurs affectés à ce rôle ne verront que les prestations et dossiers relevant
+                                de la structure choisie.
+                            </small>
                         </div>
                         <div className="pret-field full">
                             <label>Description</label>
                             <input
                                 value={newDesc}
                                 onChange={(e) => setNewDesc(e.target.value)}
-                                placeholder="Décrivez brièvement le rôle et ses responsabilités…"
+                                placeholder="Décrivez brièvement le périmètre et les responsabilités…"
                                 maxLength={500}
                             />
                         </div>
@@ -682,7 +927,7 @@ const PretRolesPage: React.FC = () => {
             <PretConfirmDialog
                 open={Boolean(deleteTarget)}
                 title="Supprimer ce rôle ?"
-                message={`Voulez-vous supprimer le rôle « ${deleteTarget?.name} » ? Cette action est impossible si le rôle est encore attribué à des utilisateurs.`}
+                message={`Voulez-vous supprimer le rôle « ${deleteTarget?.name} » ? Cette action est impossible si le rôle possède des sous-rôles ou est encore attribué à des utilisateurs.`}
                 confirmLabel="Supprimer"
                 kind="danger"
                 pending={saving}

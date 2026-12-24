@@ -347,6 +347,10 @@ export interface PretRoleItem {
     active: boolean;
     assignedUsersCount: number;
     permissions: string[];
+    parentRoleId?: number | null;
+    parentRoleName?: string | null;
+    structureCode?: string | null;
+    structureLabel?: string | null;
 }
 
 export interface CreatePretRolePayload {
@@ -354,11 +358,14 @@ export interface CreatePretRolePayload {
     name: string;
     description?: string;
     permissions: string[];
+    parentRoleId?: number | null;
+    structureCode?: string | null;
 }
 
 export interface UpdatePretRolePayload {
     name: string;
     description?: string;
+    structureCode?: string | null;
 }
 
 export interface PretMyAccess {
@@ -373,6 +380,9 @@ export interface PretMyAccess {
     structureLabel?: string | null;
     niveauIntervention?: number | null;
     canBatchSendToDaf?: boolean;
+    allowedStructureCodes?: string[];
+    allowedStructureLabels?: string[];
+    globalStructureScope?: boolean;
 }
 
 // ===== UTILISATEURS =====
@@ -498,6 +508,7 @@ export interface SavePretReferentielPayload {
     labelAr?: string;
     displayOrder?: number;
     active?: boolean;
+    prestationIds?: number[];
 }
 
 export interface UpdatePretReferentielPayload {
@@ -505,6 +516,7 @@ export interface UpdatePretReferentielPayload {
     labelAr?: string;
     displayOrder?: number;
     active?: boolean;
+    prestationIds?: number[];
 }
 
 // ===== DEMANDES DE PRÊT & DON (TRAITEMENT BACK-OFFICE) =====

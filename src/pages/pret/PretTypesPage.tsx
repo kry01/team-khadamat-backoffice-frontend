@@ -98,13 +98,8 @@ const PretTypesPage: React.FC = () => {
         <div className="pret-stack">
             <div className="pret-heading">
                 <div>
-                    <h2>Types de prestation (Modèles)</h2>
-                    <p>
-                        Créez et configurez ici des modèles réutilisables (montants, frais, règles d’éligibilité,
-                        pièces, parcours adhérent et workflow). Lors de la création d’une prestation, la configuration
-                        est copiée une seule fois : toute modification ultérieure ici n’affecte jamais les prestations
-                        déjà créées.
-                    </p>
+                    <h2>Types de prestation</h2>
+                    
                 </div>
                 {canWrite && (
                     <button type="button" className="pret-btn" onClick={openCreate}>
